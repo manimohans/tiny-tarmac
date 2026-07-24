@@ -136,6 +136,7 @@ export class GameScene extends Phaser.Scene {
 
     if (import.meta.env.DEV) {
       (window as unknown as Record<string, unknown>).__sim = this.sim;
+      (window as unknown as Record<string, unknown>).__scene = this;
     }
 
     this.input.once('pointerdown', () => sound.startAmbient());
@@ -356,7 +357,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private urgency(p: Plane): number {
-    return p.state === 'READY' ? 100000 + p.readySince : p.fuel;
+    // fuel-critical arrivals first, then waiting departures; planes already
+    // cleared to land come last — they only need attention to abort to a hold
+    if (p.state === 'ON_APPROACH') return 500000 + p.fuel;
+    if (p.state === 'READY') return 100000 + p.readySince;
+    return p.fuel;
   }
 
   private cycleSelection(dir: number) {
@@ -381,8 +386,18 @@ export class GameScene extends Phaser.Scene {
       this.cycleSelection(1);
       return;
     }
+    const load = (rw: Runway) =>
+      this.sim.planes.filter(
+        (p) =>
+          p.runwayId === rw.id &&
+          ['ON_APPROACH', 'LANDING', 'TAXI_OUT', 'TAKEOFF'].includes(p.state),
+      ).length;
     const candidates =
-      index !== null ? (this.sim.runways[index] ? [this.sim.runways[index]] : []) : this.sim.runways;
+      index !== null
+        ? this.sim.runways[index]
+          ? [this.sim.runways[index]]
+          : []
+        : [...this.sim.runways].sort((a, b) => load(a) - load(b));
     let firstReason: string | null = null;
     for (const rw of candidates) {
       const reason =

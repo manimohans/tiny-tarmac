@@ -65,7 +65,7 @@ export class HowToScene extends Phaser.Scene {
       {
         title: 'LAND',
         lines:
-          'clear it to a runway: click the\nrunway, press R, or pick one\nwith 1–4.\n\na landing needs a free gate —\nfull terminal means nobody\nnew gets down.',
+          'clear it to a runway: click the\nrunway, press R, or pick one\nwith 1–4. landings need a\nfree gate.\n\nyou can queue several onto\none runway — spacing them\nout is on you.',
       },
       {
         title: 'HOLD',

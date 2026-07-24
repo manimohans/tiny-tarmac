@@ -36,6 +36,8 @@ export class Plane {
   warnedLowFuel = false;
   emergency = false;
   vip = false;
+  /** Hold this plane just left; keeps it collision-exempt from that stack until clear. */
+  exHoldId: string | null = null;
   /** Smoothed turn ratio in [-1, 1]; used by the renderer for banking. */
   bank = 0;
   approachPhase: 'fix' | 'final' = 'fix';
@@ -132,6 +134,10 @@ export class Plane {
 
   update(sim: Simulation, dt: number): void {
     this.bank += (0 - this.bank) * Math.min(1, dt * 2.5);
+    if (this.exHoldId) {
+      const h = sim.hold(this.exHoldId);
+      if (dist(this.pos, { x: h.def.x, y: h.def.y }) > h.def.radius + 90) this.exHoldId = null;
+    }
     if (this.burnsFuel) {
       this.fuel -= dt;
       if (!this.warnedLowFuel && this.fuel <= RESERVE_FUEL) {
@@ -147,7 +153,7 @@ export class Plane {
     switch (this.state) {
       case 'INBOUND': {
         const c = sim.airport.center;
-        this.steerToward(c, this.p.speed, dt);
+        this.steerToward(this.avoidHolds(sim, c), this.p.speed, dt);
         if (dist(this.pos, c) <= sim.airport.ringRadius) {
           this.state = 'ORBITING';
           this.chooseOrbitDir(c);
@@ -155,16 +161,18 @@ export class Plane {
         }
         break;
       }
-      case 'ORBITING':
-        this.orbit(sim.airport.center, sim.airport.ringRadius, this.p.speed, dt);
+      case 'ORBITING': {
+        const target = this.orbitTarget(sim.airport.center, sim.airport.ringRadius);
+        this.steerToward(this.avoidHolds(sim, target), this.p.speed, dt);
         break;
+      }
       case 'HOLDING': {
         const hold = sim.hold(this.holdId!);
         const slot = Math.max(0, hold.slotOf(this.id));
         const r = Math.max(26, hold.def.radius - slot * 14);
         const c = { x: hold.def.x, y: hold.def.y };
         if (dist(this.pos, c) > hold.def.radius + 60) this.steerToward(c, this.p.speed, dt);
-        else this.orbit(c, r, this.p.speed * 0.85, dt);
+        else this.steerToward(this.orbitTarget(c, r), this.p.speed * 0.85, dt);
         break;
       }
       case 'ON_APPROACH': {
@@ -234,7 +242,6 @@ export class Plane {
         const v = lerp(26, this.p.climb, clamp(this.rollElapsed / 2.4, 0, 1));
         this.advance(v, dt);
         if (dist(this.pos, this.takeoffStart) >= rw.def.length) {
-          sim.releaseRunway(this);
           this.state = 'OUTBOUND';
         }
         break;
@@ -272,14 +279,27 @@ export class Plane {
     this.advance(speed, dt);
   }
 
-  private orbit(center: Vec, radius: number, speed: number, dt: number): void {
+  private orbitTarget(center: Vec, radius: number): Vec {
     const a = Math.atan2(this.pos.y - center.y, this.pos.x - center.x);
     const ahead = a + this.orbitDir * 0.5;
-    this.steerToward(
-      { x: center.x + Math.cos(ahead) * radius, y: center.y + Math.sin(ahead) * radius },
-      speed,
-      dt,
-    );
+    return { x: center.x + Math.cos(ahead) * radius, y: center.y + Math.sin(ahead) * radius };
+  }
+
+  /** Curve uncommanded traffic around holding stacks instead of through them. */
+  private avoidHolds(sim: Simulation, target: Vec): Vec {
+    for (const h of sim.holds) {
+      const c = { x: h.def.x, y: h.def.y };
+      const d = dist(this.pos, c);
+      const clearance = h.def.radius + 55;
+      if (d < clearance && d > 1) {
+        const push = (clearance - d) * 3.5;
+        return {
+          x: target.x + ((this.pos.x - c.x) / d) * push,
+          y: target.y + ((this.pos.y - c.y) / d) * push,
+        };
+      }
+    }
+    return target;
   }
 
   private taxi(to: Vec, dt: number): void {

@@ -9,13 +9,11 @@ describe('full flight cycle', () => {
 
     expect(sim.commandLand(plane.id, 'r1')).toBe(true);
     expect(plane.state).toBe('ON_APPROACH');
-    expect(sim.runway('r1').reservedBy).toBe(plane.id);
     expect(sim.gate('g1').reservedBy).toBe(plane.id);
 
     expect(runUntil(sim, () => plane.state === 'READY')).toBe(true);
     expect(sim.scoring.landings).toBe(1);
     expect(sim.scoring.score).toBe(1);
-    expect(sim.runway('r1').reservedBy).toBeNull();
 
     expect(sim.commandTakeoff(plane.id, 'r1')).toBe(true);
     expect(sim.gate('g1').free).toBe(true);

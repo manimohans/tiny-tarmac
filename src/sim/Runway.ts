@@ -5,7 +5,6 @@ export class Runway {
   readonly def: RunwayDef;
   flipped = false;
   closedUntil = 0;
-  reservedBy: string | null = null;
 
   constructor(def: RunwayDef) {
     this.def = def;

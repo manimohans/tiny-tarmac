@@ -99,10 +99,8 @@ export class Simulation {
   landDenyReason(plane: Plane, runway: Runway): string | null {
     if (!['INBOUND', 'ORBITING', 'HOLDING'].includes(plane.state)) return SILENT_DENY;
     if (runway.isClosed(this.t)) return `Runway ${runway.name()} is closed`;
-    if (runway.reservedBy) return `Runway ${runway.name()} is busy`;
-    if (this.conflictBusy(runway)) return 'Crossing runway is busy';
     if (!this.gates.some((g) => g.free)) return 'No free gates — hold or depart someone';
-    return null;
+    return null; // queueing onto a busy runway is allowed — spacing is the player's job
   }
 
   canLand(plane: Plane, runway: Runway): boolean {
@@ -114,7 +112,6 @@ export class Simulation {
     const runway = this.runway(runwayId);
     if (!plane || !this.canLand(plane, runway)) return false;
     this.leaveHold(plane);
-    runway.reservedBy = plane.id;
     const end = runway.rolloutEnd();
     const gate = this.gates
       .filter((g) => g.free)
@@ -141,7 +138,6 @@ export class Simulation {
     const hold = this.hold(holdId);
     if (!plane || !this.canHold(plane, hold)) return false;
     if (plane.state === 'ON_APPROACH') {
-      this.releaseRunway(plane);
       this.freeGateOf(plane);
     }
     this.leaveHold(plane);
@@ -154,9 +150,7 @@ export class Simulation {
   takeoffDenyReason(plane: Plane, runway: Runway): string | null {
     if (plane.state !== 'READY') return SILENT_DENY;
     if (runway.isClosed(this.t)) return `Runway ${runway.name()} is closed`;
-    if (runway.reservedBy) return `Runway ${runway.name()} is busy`;
-    if (this.conflictBusy(runway)) return 'Crossing runway is busy';
-    return null;
+    return null; // queueing is allowed — the player owns the timing
   }
 
   canTakeoff(plane: Plane, runway: Runway): boolean {
@@ -167,7 +161,6 @@ export class Simulation {
     const plane = this.plane(planeId);
     const runway = this.runway(runwayId);
     if (!plane || !this.canTakeoff(plane, runway)) return false;
-    runway.reservedBy = plane.id;
     this.freeGateOf(plane);
     plane.beginTaxiOut(runwayId);
     this.pushEvent({ kind: 'cleared' });
@@ -177,7 +170,6 @@ export class Simulation {
   // ---------- callbacks from planes ----------
 
   completeLanding(plane: Plane): void {
-    this.releaseRunway(plane);
     this.scoring.landings++;
     const points = (plane.vip ? 3 : 1) + (plane.emergency ? 2 : 0);
     this.scoring.score += points;
@@ -212,18 +204,11 @@ export class Simulation {
   }
 
   goAround(plane: Plane): void {
-    this.releaseRunway(plane);
     this.freeGateOf(plane);
     plane.abortToOrbit();
     this.scoring.goArounds++;
     this.pushEvent({ kind: 'goaround', code: plane.code, planeId: plane.id });
     this.toast(`${plane.code} going around`, 'warn');
-  }
-
-  releaseRunway(plane: Plane): void {
-    if (!plane.runwayId) return;
-    const r = this.runway(plane.runwayId);
-    if (r.reservedBy === plane.id) r.reservedBy = null;
   }
 
   freeGateOf(plane: Plane): void {
@@ -259,10 +244,9 @@ export class Simulation {
         if (candidates.length === 0) break;
         const r = candidates[Math.floor(this.rng() * candidates.length)];
         r.closedUntil = this.t + def.duration;
-        const approacher = this.planes.find(
-          (p) => p.state === 'ON_APPROACH' && p.runwayId === r.id,
-        );
-        if (approacher) this.goAround(approacher);
+        for (const p of [...this.planes]) {
+          if (p.state === 'ON_APPROACH' && p.runwayId === r.id) this.goAround(p);
+        }
         this.toast(`Runway ${r.name()} closed for ${Math.round(def.duration)}s`, 'warn');
         break;
       }
@@ -316,10 +300,9 @@ export class Simulation {
     if (this.hasGroundUser(r)) return; // wait for the roll/taxi to finish
     this.snowChain.shift();
     r.closedUntil = this.t + this.snowDuration;
-    const approacher = this.planes.find(
-      (p) => p.state === 'ON_APPROACH' && p.runwayId === r.id,
-    );
-    if (approacher) this.goAround(approacher);
+    for (const p of [...this.planes]) {
+      if (p.state === 'ON_APPROACH' && p.runwayId === r.id) this.goAround(p);
+    }
     this.snowCurrent = r.id;
     this.toast(`Runway ${r.name()} closed for plowing`, 'warn');
   }
@@ -328,10 +311,6 @@ export class Simulation {
     return this.planes.some(
       (p) => p.runwayId === r.id && ['LANDING', 'TAXI_OUT', 'TAKEOFF'].includes(p.state),
     );
-  }
-
-  private conflictBusy(runway: Runway): boolean {
-    return (runway.def.conflictsWith ?? []).some((id) => this.runway(id).reservedBy !== null);
   }
 
   private endGame(cause: 'crash' | 'fuel', text: string, at: Vec): void {
@@ -361,6 +340,7 @@ export class Simulation {
   leaveHold(plane: Plane): void {
     if (plane.holdId) {
       this.hold(plane.holdId).remove(plane.id);
+      plane.exHoldId = plane.holdId; // stay exempt from the stack until physically clear
       plane.holdId = null;
     }
   }
