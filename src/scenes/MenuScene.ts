@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { AIRPORTS } from '../config/airports';
 import { dailyAirport, dailySeed, dateKey, MEDAL_COLORS, medalTiers } from '../meta';
+import { drawEmblem } from '../render/landmarks';
 import { COLORS, drawDashedCircle, drawPlaneShape, FONT, shadowRoundedRect, toCss } from '../render/theme';
 import { WORLD } from '../sim/constants';
 import { getBest, hasSeenHowTo } from '../storage';
@@ -127,10 +128,7 @@ export class MenuScene extends Phaser.Scene {
       shadowRoundedRect(cardG, x, y, CARD_W, CARD_H, 16, COLORS.paper, 10);
       cardG.fillStyle(def.theme.land, locked ? 0.4 : 1);
       cardG.fillRoundedRect(x, y, CARD_W, 54, { tl: 16, tr: 16, bl: 0, br: 0 });
-      cardG.fillStyle(def.theme.water, locked ? 0.35 : 0.9);
-      cardG.fillCircle(x + CARD_W - 34, y + 14, 24);
-      cardG.fillStyle(def.theme.tree, locked ? 0.35 : 0.9);
-      cardG.fillCircle(x + CARD_W - 78, y + 40, 7);
+      drawEmblem(cardG, def.id, x + CARD_W - 58, y + 30, 0.52, locked ? 0.4 : 1);
       cardG.fillStyle(def.accent, locked ? 0.45 : 1);
       cardG.fillCircle(x + 36, y + 54, 20);
 

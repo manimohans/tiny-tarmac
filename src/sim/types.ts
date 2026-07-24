@@ -99,6 +99,8 @@ export interface AirportDef {
   river?: { y: number };
   /** Pale letterspaced label for the water body, Mini-Motorways style. */
   waterLabel?: { text: string; x: number; y: number; angleDeg?: number };
+  /** Where the city's landmark emblem is drawn on the map. */
+  landmark?: { x: number; y: number };
   /** Draw little city blocks (dense urban surroundings). */
   cityBlocks?: boolean;
   /** Snow caps on the terrain mountains. */

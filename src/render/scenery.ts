@@ -3,6 +3,7 @@ import { WORLD } from '../sim/constants';
 import { deg, dirOf, type Vec } from '../sim/math';
 import { mulberry32, pick, range, type Rng } from '../sim/rng';
 import type { AirportDef, EdgeSide } from '../sim/types';
+import { drawEmblem } from './landmarks';
 import {
   COLORS,
   drawDashedCircle,
@@ -91,6 +92,12 @@ export function drawScenery(g: Phaser.GameObjects.Graphics, def: AirportDef): vo
   drawGrid(g);
   drawHouses(g, def, rng, clear);
   drawTrees(g, def, rng, clear);
+
+  if (def.landmark) {
+    g.fillStyle(COLORS.ink, 0.07);
+    g.fillCircle(def.landmark.x + 8, def.landmark.y + 34, 52);
+    drawEmblem(g, def.id, def.landmark.x, def.landmark.y, 1.6);
+  }
 
   drawDashedCircle(g, def.center.x, def.center.y, def.ringRadius, COLORS.ink, 1.5, 0.2, 4, 14);
 
