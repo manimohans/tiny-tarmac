@@ -1,0 +1,349 @@
+import { findContacts, type Contact } from './Collision';
+import { CLASS_PARAMS } from './constants';
+import { Gate } from './Gate';
+import { HoldingStack } from './HoldingStack';
+import { dist, type Vec } from './math';
+import { Plane } from './Plane';
+import { mulberry32, range, type Rng } from './rng';
+import { Runway } from './Runway';
+import { Scoring } from './Scoring';
+import { Spawner } from './Spawner';
+import type { AirportDef, PlaneClass, ScheduledEventDef, SimEvent, Tone } from './types';
+
+export interface SimOptions {
+  seed?: number;
+  autoSpawn?: boolean;
+}
+
+interface SpawnOpts {
+  heading?: number;
+  fuel?: number;
+}
+
+/** Deny reason the UI should not surface as a toast (wrong plane state, not a rule). */
+export const SILENT_DENY = 'unavailable';
+
+export class Simulation {
+  readonly airport: AirportDef;
+  readonly rng: Rng;
+  planes: Plane[] = [];
+  runways: Runway[];
+  gates: Gate[];
+  holds: HoldingStack[];
+  scoring = new Scoring();
+  t = 0;
+  fogUntil = 0;
+  over: { cause: 'crash' | 'fuel'; text: string; at: Vec } | null = null;
+
+  private spawner: Spawner | null;
+  private events: SimEvent[] = [];
+  private schedule: { def: ScheduledEventDef; nextAt: number }[];
+  private idCounter = 0;
+
+  constructor(airport: AirportDef, opts: SimOptions = {}) {
+    this.airport = airport;
+    this.rng = mulberry32(opts.seed ?? 1);
+    this.spawner = opts.autoSpawn === false ? null : new Spawner(airport.spawn);
+    this.runways = airport.runways.map((d) => new Runway(d));
+    this.gates = airport.gates.map((d) => new Gate(d));
+    this.holds = airport.holds.map((d) => new HoldingStack(d));
+    this.schedule = airport.events.map((def) => ({
+      def,
+      nextAt: def.firstAt + range(this.rng, 0, 20),
+    }));
+  }
+
+  get fogActive(): boolean {
+    return this.t < this.fogUntil;
+  }
+
+  update(dt: number): void {
+    if (this.over) return;
+    this.t += dt;
+    this.spawner?.update(this, dt);
+    this.runSchedule();
+    for (const p of this.planes) {
+      p.update(this, dt);
+      if (this.over) return;
+    }
+    this.planes = this.planes.filter((p) => p.state !== 'GONE');
+    const { crashes } = findContacts(this.planes);
+    if (crashes.length > 0) {
+      const { a, b } = crashes[0];
+      this.endGame('crash', `${a.code} and ${b.code} collided`, {
+        x: (a.pos.x + b.pos.x) / 2,
+        y: (a.pos.y + b.pos.y) / 2,
+      });
+      return;
+    }
+    this.scoring.peakTraffic = Math.max(this.scoring.peakTraffic, this.airborneCount());
+  }
+
+  // ---------- spawning ----------
+
+  spawnPlane(cls: PlaneClass, code: string, pos: Vec, opts: SpawnOpts = {}): Plane {
+    const heading =
+      opts.heading ?? Math.atan2(this.airport.center.y - pos.y, this.airport.center.x - pos.x);
+    const fuel = opts.fuel ?? CLASS_PARAMS[cls].fuel + range(this.rng, 0, 12);
+    const plane = new Plane(`p${this.idCounter++}`, code, cls, { ...pos }, heading, fuel);
+    this.planes.push(plane);
+    return plane;
+  }
+
+  // ---------- player commands ----------
+
+  landDenyReason(plane: Plane, runway: Runway): string | null {
+    if (!['INBOUND', 'ORBITING', 'HOLDING'].includes(plane.state)) return SILENT_DENY;
+    if (runway.isClosed(this.t)) return `Runway ${runway.name()} is closed`;
+    if (runway.reservedBy) return `Runway ${runway.name()} is busy`;
+    if (this.conflictBusy(runway)) return 'Crossing runway is busy';
+    if (!this.gates.some((g) => g.free)) return 'No free gates — hold or depart someone';
+    return null;
+  }
+
+  canLand(plane: Plane, runway: Runway): boolean {
+    return this.landDenyReason(plane, runway) === null;
+  }
+
+  commandLand(planeId: string, runwayId: string): boolean {
+    const plane = this.plane(planeId);
+    const runway = this.runway(runwayId);
+    if (!plane || !this.canLand(plane, runway)) return false;
+    this.leaveHold(plane);
+    runway.reservedBy = plane.id;
+    const end = runway.rolloutEnd();
+    const gate = this.gates
+      .filter((g) => g.free)
+      .sort((a, b) => dist(a.def, end) - dist(b.def, end))[0];
+    gate.reservedBy = plane.id;
+    plane.beginApproach(runwayId, gate.id);
+    this.pushEvent({ kind: 'cleared' });
+    return true;
+  }
+
+  holdDenyReason(plane: Plane, hold: HoldingStack): string | null {
+    if (!plane.isAirCommandable) return SILENT_DENY;
+    if (plane.holdId === hold.id) return SILENT_DENY;
+    if (!hold.hasRoom) return 'Holding pattern is full';
+    return null;
+  }
+
+  canHold(plane: Plane, hold: HoldingStack): boolean {
+    return this.holdDenyReason(plane, hold) === null;
+  }
+
+  commandHold(planeId: string, holdId: string): boolean {
+    const plane = this.plane(planeId);
+    const hold = this.hold(holdId);
+    if (!plane || !this.canHold(plane, hold)) return false;
+    if (plane.state === 'ON_APPROACH') {
+      this.releaseRunway(plane);
+      this.freeGateOf(plane);
+    }
+    this.leaveHold(plane);
+    hold.members.push(plane.id);
+    plane.beginHold(holdId, { x: hold.def.x, y: hold.def.y });
+    this.pushEvent({ kind: 'cleared' });
+    return true;
+  }
+
+  takeoffDenyReason(plane: Plane, runway: Runway): string | null {
+    if (plane.state !== 'READY') return SILENT_DENY;
+    if (runway.isClosed(this.t)) return `Runway ${runway.name()} is closed`;
+    if (runway.reservedBy) return `Runway ${runway.name()} is busy`;
+    if (this.conflictBusy(runway)) return 'Crossing runway is busy';
+    return null;
+  }
+
+  canTakeoff(plane: Plane, runway: Runway): boolean {
+    return this.takeoffDenyReason(plane, runway) === null;
+  }
+
+  commandTakeoff(planeId: string, runwayId: string): boolean {
+    const plane = this.plane(planeId);
+    const runway = this.runway(runwayId);
+    if (!plane || !this.canTakeoff(plane, runway)) return false;
+    runway.reservedBy = plane.id;
+    this.freeGateOf(plane);
+    plane.beginTaxiOut(runwayId);
+    this.pushEvent({ kind: 'cleared' });
+    return true;
+  }
+
+  // ---------- callbacks from planes ----------
+
+  completeLanding(plane: Plane): void {
+    this.releaseRunway(plane);
+    this.scoring.landings++;
+    this.scoring.score++;
+    plane.beginTaxiIn();
+    this.pushEvent({ kind: 'landed', planeId: plane.id });
+  }
+
+  completeDeparture(plane: Plane): void {
+    plane.state = 'GONE';
+    this.scoring.departures++;
+    this.scoring.score++;
+    this.pushEvent({ kind: 'departed', planeId: plane.id });
+  }
+
+  cancelDeparture(plane: Plane): void {
+    this.freeGateOf(plane);
+    plane.state = 'GONE';
+    this.scoring.cancellations++;
+    this.pushEvent({ kind: 'cancelled', code: plane.code });
+    this.toast(`${plane.code} cancelled after a long delay`, 'danger');
+  }
+
+  notifyLowFuel(plane: Plane): void {
+    this.pushEvent({ kind: 'lowfuel', code: plane.code });
+    this.toast(`${plane.code} is low on fuel`, 'danger');
+  }
+
+  gameOverFuel(plane: Plane): void {
+    this.endGame('fuel', `${plane.code} ran out of fuel`, { ...plane.pos });
+  }
+
+  goAround(plane: Plane): void {
+    this.releaseRunway(plane);
+    this.freeGateOf(plane);
+    plane.abortToOrbit();
+    this.scoring.goArounds++;
+    this.pushEvent({ kind: 'goaround', code: plane.code });
+    this.toast(`${plane.code} going around`, 'warn');
+  }
+
+  releaseRunway(plane: Plane): void {
+    if (!plane.runwayId) return;
+    const r = this.runway(plane.runwayId);
+    if (r.reservedBy === plane.id) r.reservedBy = null;
+  }
+
+  freeGateOf(plane: Plane): void {
+    if (!plane.gateId) return;
+    const g = this.gate(plane.gateId);
+    if (g.reservedBy === plane.id) g.reservedBy = null;
+  }
+
+  // ---------- scheduled events ----------
+
+  private runSchedule(): void {
+    for (const s of this.schedule) {
+      if (this.t < s.nextAt) continue;
+      s.nextAt = this.t + range(this.rng, s.def.minGap, s.def.maxGap);
+      this.trigger(s.def);
+    }
+  }
+
+  private trigger(def: ScheduledEventDef): void {
+    switch (def.type) {
+      case 'windShift': {
+        for (const r of this.runways) r.flipped = !r.flipped;
+        for (const p of [...this.planes]) {
+          if (p.state === 'ON_APPROACH') this.goAround(p);
+        }
+        this.toast('Wind shift — landing direction reversed', 'warn');
+        break;
+      }
+      case 'runwayClosure': {
+        const candidates = this.runways.filter(
+          (r) => !r.isClosed(this.t) && !this.hasGroundUser(r),
+        );
+        if (candidates.length === 0) break;
+        const r = candidates[Math.floor(this.rng() * candidates.length)];
+        r.closedUntil = this.t + def.duration;
+        const approacher = this.planes.find(
+          (p) => p.state === 'ON_APPROACH' && p.runwayId === r.id,
+        );
+        if (approacher) this.goAround(approacher);
+        this.toast(`Runway ${r.name()} closed for ${Math.round(def.duration)}s`, 'warn');
+        break;
+      }
+      case 'fog': {
+        this.fogUntil = this.t + def.duration;
+        this.toast('Fog rolling in — approaches are slow', 'warn');
+        break;
+      }
+    }
+  }
+
+  private hasGroundUser(r: Runway): boolean {
+    return this.planes.some(
+      (p) => p.runwayId === r.id && ['LANDING', 'TAXI_OUT', 'TAKEOFF'].includes(p.state),
+    );
+  }
+
+  private conflictBusy(runway: Runway): boolean {
+    return (runway.def.conflictsWith ?? []).some((id) => this.runway(id).reservedBy !== null);
+  }
+
+  private endGame(cause: 'crash' | 'fuel', text: string, at: Vec): void {
+    if (this.over) return;
+    this.over = { cause, text, at };
+    this.pushEvent({ kind: 'gameover', cause, text, at });
+  }
+
+  // ---------- lookups & queries ----------
+
+  plane(id: string): Plane | null {
+    return this.planes.find((p) => p.id === id) ?? null;
+  }
+
+  runway(id: string): Runway {
+    return this.runways.find((r) => r.id === id)!;
+  }
+
+  gate(id: string): Gate {
+    return this.gates.find((g) => g.id === id)!;
+  }
+
+  hold(id: string): HoldingStack {
+    return this.holds.find((h) => h.id === id)!;
+  }
+
+  leaveHold(plane: Plane): void {
+    if (plane.holdId) {
+      this.hold(plane.holdId).remove(plane.id);
+      plane.holdId = null;
+    }
+  }
+
+  commandablePlaneAt(x: number, y: number): Plane | null {
+    let best: Plane | null = null;
+    let bestD = Infinity;
+    for (const p of this.planes) {
+      if (!p.isCommandable) continue;
+      const d = dist(p.pos, { x, y });
+      const hit = Math.max(26, p.p.radius + 14);
+      if (d < hit && d < bestD) {
+        best = p;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  airborneCount(): number {
+    return this.planes.filter((p) => p.isCollidable).length;
+  }
+
+  contacts(): { crashes: Contact[]; warnings: Contact[] } {
+    return findContacts(this.planes);
+  }
+
+  // ---------- event queue ----------
+
+  pushEvent(e: SimEvent): void {
+    this.events.push(e);
+  }
+
+  toast(text: string, tone: Tone = 'info'): void {
+    this.pushEvent({ kind: 'toast', text, tone });
+  }
+
+  drainEvents(): SimEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+}
