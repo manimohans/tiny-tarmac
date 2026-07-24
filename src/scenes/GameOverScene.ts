@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { AIRPORTS } from '../config/airports';
 import { MEDAL_COLORS, type Medal } from '../meta';
+import { setupCamera } from '../render/dpr';
 import { COLORS, FONT, toCss } from '../render/theme';
 import { WORLD } from '../sim/constants';
 import { sound } from '../ui/Sound';
@@ -30,6 +31,7 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   create() {
+    setupCamera(this);
     const d = this.data_;
     const accent = AIRPORTS.find((a) => a.id === d.airportId)?.accent ?? COLORS.warn;
     const ink = toCss(COLORS.ink);
@@ -170,13 +172,13 @@ export class GameOverScene extends Phaser.Scene {
       .setLetterSpacing(2);
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (p.y >= btnY && p.y <= btnY + 52) {
-        if (p.x >= cx - 190 && p.x <= cx - 15) {
+      if (p.worldY >= btnY && p.worldY <= btnY + 52) {
+        if (p.worldX >= cx - 190 && p.worldX <= cx - 15) {
           sound.confirm();
           this.scene.start('game', { airportId: d.airportId });
           return;
         }
-        if (p.x >= cx + 15 && p.x <= cx + 190) {
+        if (p.worldX >= cx + 15 && p.worldX <= cx + 190) {
           sound.select();
           this.scene.start('menu');
           return;

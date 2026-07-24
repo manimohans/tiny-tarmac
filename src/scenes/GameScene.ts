@@ -10,6 +10,7 @@ import {
   type PlaneKind,
 } from '../render/theme';
 import { medalFor, type Medal } from '../meta';
+import { setupCamera } from '../render/dpr';
 import { APPROACH_DIST, RESERVE_FUEL, WORLD } from '../sim/constants';
 import { dist, quadBezier, type Vec } from '../sim/math';
 import type { Plane } from '../sim/Plane';
@@ -75,6 +76,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   create() {
+    setupCamera(this);
     this.def = AIRPORTS.find((a) => a.id === this.airportId)!;
     this.sim = new Simulation(this.def, {
       seed: this.startSeed ?? Date.now() % 2147483647,
@@ -140,7 +142,9 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard!.once('keydown', () => sound.startAmbient());
     this.events.once('shutdown', () => sound.stopAmbient());
 
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onPointerDown(p.x, p.y));
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) =>
+      this.onPointerDown(p.worldX, p.worldY),
+    );
     const kb = this.input.keyboard!;
     kb.on('keydown-SPACE', () => {
       if (!this.sim.over) this.paused = !this.paused;
@@ -631,7 +635,7 @@ export class GameScene extends Phaser.Scene {
     const pointer = this.input.activePointer;
     for (const rw of sim.runways) {
       if (!sim.canLand(sel, rw)) continue;
-      const hovered = this.distToRunway(rw, pointer.x, pointer.y) < 46;
+      const hovered = this.distToRunway(rw, pointer.worldX, pointer.worldY) < 46;
       this.dashedPolyline(
         this.approachPathPoints(sel.pos, sel.heading, rw),
         this.def.accent,
