@@ -146,6 +146,7 @@ export class Plane {
         if (dist(this.pos, c) <= sim.airport.ringRadius) {
           this.state = 'ORBITING';
           this.chooseOrbitDir(c);
+          sim.pushEvent({ kind: 'orbiting', planeId: this.id });
         }
         break;
       }
@@ -194,6 +195,7 @@ export class Plane {
         if (this.taxiT >= 1) {
           this.state = 'AT_GATE';
           this.gateTimer = this.p.turnaround;
+          this.heading = -Math.PI / 2; // park nose-up at the gate
         }
         break;
       }

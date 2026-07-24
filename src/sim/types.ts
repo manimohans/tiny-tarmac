@@ -25,6 +25,10 @@ export interface RunwayDef {
   length: number;
   /** Crossing runways that cannot be in use at the same time. */
   conflictsWith?: string[];
+  /** Parallel-runway suffix: L / C / R. Flips L<->R when the wind reverses. */
+  suffix?: string;
+  /** Full name override as [normal, wind-flipped], e.g. ['24R', '06L']. */
+  nameOverride?: [string, string];
 }
 
 export interface GateDef {
@@ -60,11 +64,39 @@ export interface SpawnCfg {
   heavyMix: [number, number];
 }
 
+export type EdgeSide = 'north' | 'south' | 'east' | 'west';
+
+/** Mini-Motorways-style map palette for one city. */
+export interface AirportTheme {
+  land: number;
+  water: number;
+  /** Beach/shore rim drawn between land and water. */
+  sand: number;
+  patch: number;
+  patchAlt: number;
+  tree: number;
+  treeAlt: number;
+  /** Roof colors for the little scattered houses. */
+  houses: number[];
+}
+
 export interface AirportDef {
   id: string;
   name: string;
+  code: string;
   tagline: string;
   accent: number;
+  theme: AirportTheme;
+  /** Screen edges covered by water blobs (sea, bay, lake). */
+  waterEdges?: EdgeSide[];
+  /** Winding river across the map. */
+  river?: { y: number };
+  /** Pale letterspaced label for the water body, Mini-Motorways style. */
+  waterLabel?: { text: string; x: number; y: number; angleDeg?: number };
+  /** Draw little city blocks (dense urban surroundings). */
+  cityBlocks?: boolean;
+  /** Snow caps on the terrain mountains. */
+  snow?: boolean;
   /** Score needed at THIS airport to unlock the next one. */
   unlockScore: number;
   center: Vec;
@@ -72,7 +104,7 @@ export interface AirportDef {
   runways: RunwayDef[];
   gates: GateDef[];
   holds: HoldDef[];
-  /** Sector of bearings (screen degrees from center) arrivals never come from. */
+  /** Sector of bearings (screen degrees from center) arrivals never come from. May wrap (from > to). */
   terrain?: { fromDeg: number; toDeg: number };
   spawn: SpawnCfg;
   events: ScheduledEventDef[];
@@ -86,6 +118,7 @@ export type SimEvent =
   | { kind: 'departed'; planeId: string }
   | { kind: 'cleared' }
   | { kind: 'cancelled'; code: string }
-  | { kind: 'goaround'; code: string }
+  | { kind: 'goaround'; code: string; planeId: string }
+  | { kind: 'orbiting'; planeId: string }
   | { kind: 'lowfuel'; code: string }
   | { kind: 'gameover'; cause: 'crash' | 'fuel'; text: string; at: Vec };

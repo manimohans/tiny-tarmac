@@ -209,7 +209,7 @@ export class Simulation {
     this.freeGateOf(plane);
     plane.abortToOrbit();
     this.scoring.goArounds++;
-    this.pushEvent({ kind: 'goaround', code: plane.code });
+    this.pushEvent({ kind: 'goaround', code: plane.code, planeId: plane.id });
     this.toast(`${plane.code} going around`, 'warn');
   }
 

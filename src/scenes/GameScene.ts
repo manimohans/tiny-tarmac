@@ -1,16 +1,43 @@
 import Phaser from 'phaser';
 import { AIRPORTS } from '../config/airports';
-import { COLORS, drawDart, drawDashedCircle, FONT, toCss } from '../render/theme';
+import { drawScenery } from '../render/scenery';
+import {
+  COLORS,
+  drawDashedCircle,
+  drawPlaneShape,
+  FONT,
+  toCss,
+  type PlaneKind,
+} from '../render/theme';
 import { RESERVE_FUEL, WORLD } from '../sim/constants';
+import { dist } from '../sim/math';
 import type { Plane } from '../sim/Plane';
 import type { Runway } from '../sim/Runway';
 import { SILENT_DENY, Simulation } from '../sim/Simulation';
-import type { AirportDef, SimEvent } from '../sim/types';
+import type { AirportDef, PlaneState, SimEvent } from '../sim/types';
 import { setBest } from '../storage';
 import { Hud } from '../ui/Hud';
 import { sound } from '../ui/Sound';
 
 const STEP = 1 / 60;
+const TUTOR_UNTIL = 300; // descriptive labels during the first 5 minutes
+
+const STATE_DESC: Record<PlaneState, string> = {
+  INBOUND: 'inbound',
+  ORBITING: 'circling — needs clearance',
+  HOLDING: 'holding',
+  ON_APPROACH: 'cleared to land',
+  LANDING: 'landing',
+  TAXI_IN: 'taxiing to gate',
+  AT_GATE: 'unloading',
+  READY: 'ready for takeoff',
+  TAXI_OUT: 'taxiing out',
+  TAKEOFF: 'taking off',
+  OUTBOUND: 'departing',
+  GONE: '',
+};
+
+const PILL_BG = 'rgba(255,253,247,0.85)';
 
 export class GameScene extends Phaser.Scene {
   private sim!: Simulation;
@@ -27,6 +54,8 @@ export class GameScene extends Phaser.Scene {
   private denyFlash: { runwayId: string; until: number } | null = null;
   private runwayLabels!: Map<string, Phaser.GameObjects.Text>;
   private planeLabels!: Map<string, Phaser.GameObjects.Text>;
+  private captions!: Map<string, { text: string; until: number }>;
+  private tutorialTexts!: Phaser.GameObjects.Text[];
 
   constructor() {
     super('game');
@@ -46,26 +75,46 @@ export class GameScene extends Phaser.Scene {
     this.denyFlash = null;
     this.runwayLabels = new Map();
     this.planeLabels = new Map();
+    this.captions = new Map();
+    this.tutorialTexts = [];
 
     this.staticG = this.add.graphics().setDepth(0);
     this.g = this.add.graphics().setDepth(2);
     this.fogG = this.add.graphics().setDepth(6);
-    this.drawStatic();
+    drawScenery(this.staticG, this.def);
+
+    if (this.def.waterLabel) {
+      const wl = this.def.waterLabel;
+      this.add
+        .text(wl.x, wl.y, wl.text, {
+          fontFamily: FONT,
+          fontSize: '21px',
+          fontStyle: '500',
+          color: '#ffffff',
+        })
+        .setOrigin(0.5)
+        .setAlpha(0.75)
+        .setLetterSpacing(7)
+        .setRotation(((wl.angleDeg ?? 0) * Math.PI) / 180)
+        .setDepth(1);
+    }
 
     for (const rw of this.sim.runways) {
       const label = this.add
         .text(0, 0, rw.name(), {
           fontFamily: FONT,
-          fontSize: '15px',
+          fontSize: '14px',
           fontStyle: '700',
           color: toCss(COLORS.ink),
+          backgroundColor: PILL_BG,
         })
+        .setPadding(6, 2, 6, 2)
         .setOrigin(0.5)
-        .setAlpha(0.85)
         .setDepth(3);
       this.runwayLabels.set(rw.id, label);
     }
 
+    this.createTutorialLabels();
     this.hud = new Hud(this, this.def);
 
     if (import.meta.env.DEV) {
@@ -73,16 +122,61 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onPointerDown(p.x, p.y));
-    this.input.keyboard!.on('keydown-SPACE', () => {
+    const kb = this.input.keyboard!;
+    kb.on('keydown-SPACE', () => {
       if (!this.sim.over) this.paused = !this.paused;
     });
-    this.input.keyboard!.on('keydown-ESC', () => {
+    kb.on('keydown-ESC', () => {
       this.selectedId = null;
     });
-    this.input.keyboard!.on('keydown-M', () => {
+    kb.on('keydown-M', () => {
       const muted = sound.toggleMute();
       this.hud.toast(muted ? 'sound off' : 'sound on', 'info');
     });
+    kb.on('keydown-LEFT', () => this.cycleSelection(-1));
+    kb.on('keydown-RIGHT', () => this.cycleSelection(1));
+    kb.on('keydown-R', () => this.keyRunway(null));
+    kb.on('keydown-H', () => this.keyHold());
+    (['ONE', 'TWO', 'THREE', 'FOUR'] as const).forEach((key, i) => {
+      kb.on(`keydown-${key}`, () => this.keyRunway(i));
+    });
+  }
+
+  private createTutorialLabels() {
+    const pill = (x: number, y: number, text: string) => {
+      const t = this.add
+        .text(x, y, text, {
+          fontFamily: FONT,
+          fontSize: '13px',
+          fontStyle: '500',
+          color: '#6b665e',
+          backgroundColor: 'rgba(255,253,247,0.78)',
+          align: 'center',
+        })
+        .setPadding(7, 3, 7, 3)
+        .setOrigin(0.5)
+        .setDepth(4);
+      this.tutorialTexts.push(t);
+    };
+    const c = this.def.center;
+    pill(c.x, c.y - this.def.ringRadius - 22, 'uncleared arrivals circle this ring');
+    for (const h of this.def.holds) {
+      pill(h.x, h.y + h.radius + 26, 'holding pattern');
+    }
+    const gxs = this.def.gates.map((gt) => gt.x);
+    const gys = this.def.gates.map((gt) => gt.y);
+    pill(
+      (Math.min(...gxs) + Math.max(...gxs)) / 2,
+      Math.max(...gys) + 118,
+      'gates — planes unload and board here',
+    );
+    const r0 = this.sim.runways[0];
+    const a = r0.angle();
+    pill(
+      r0.def.x - Math.sin(a) * 58,
+      r0.def.y + Math.cos(a) * 58,
+      'runway — select a plane, then click here (or press R)',
+    );
   }
 
   update(time: number, delta: number) {
@@ -102,8 +196,26 @@ export class GameScene extends Phaser.Scene {
       }
       for (const e of this.sim.drainEvents()) this.handleEvent(e);
     }
+    this.updateTutorialFade();
     this.hud.update(this.sim, this.paused);
     this.draw(time);
+  }
+
+  private updateTutorialFade() {
+    if (this.tutorialTexts.length === 0) return;
+    const t = this.sim.t;
+    if (t <= TUTOR_UNTIL - 12) return;
+    const alpha = Math.max(0, (TUTOR_UNTIL - t) / 12);
+    if (alpha <= 0) {
+      for (const txt of this.tutorialTexts) txt.destroy();
+      this.tutorialTexts = [];
+      return;
+    }
+    for (const txt of this.tutorialTexts) txt.setAlpha(alpha);
+  }
+
+  private setCaption(planeId: string, text: string) {
+    this.captions.set(planeId, { text, until: this.sim.t + 5 });
   }
 
   private handleEvent(e: SimEvent) {
@@ -120,7 +232,14 @@ export class GameScene extends Phaser.Scene {
       case 'departed':
         sound.departed();
         break;
+      case 'orbiting':
+        // don't clobber a fresher caption (e.g. a go-around notice)
+        if (!this.captions.has(e.planeId)) {
+          this.setCaption(e.planeId, 'circling — give it a runway or a hold');
+        }
+        break;
       case 'goaround':
+        this.setCaption(e.planeId, 'going around — runway unavailable');
         sound.warn();
         break;
       case 'lowfuel':
@@ -168,6 +287,87 @@ export class GameScene extends Phaser.Scene {
 
   // ---------- input ----------
 
+  private commandList(): Plane[] {
+    return this.sim.planes
+      .filter((p) => p.isCommandable)
+      .sort((a, b) => this.urgency(a) - this.urgency(b));
+  }
+
+  private urgency(p: Plane): number {
+    return p.state === 'READY' ? 100000 + p.readySince : p.fuel;
+  }
+
+  private cycleSelection(dir: number) {
+    if (this.sim.over || this.paused) return;
+    const list = this.commandList();
+    if (list.length === 0) return;
+    const idx = list.findIndex((p) => p.id === this.selectedId);
+    const next =
+      idx === -1
+        ? dir > 0
+          ? list[0]
+          : list[list.length - 1]
+        : list[(idx + dir + list.length) % list.length];
+    this.selectedId = next.id;
+    sound.select();
+  }
+
+  private keyRunway(index: number | null) {
+    if (this.sim.over || this.paused) return;
+    const sel = this.selected();
+    if (!sel) {
+      this.cycleSelection(1);
+      return;
+    }
+    const candidates =
+      index !== null ? (this.sim.runways[index] ? [this.sim.runways[index]] : []) : this.sim.runways;
+    let firstReason: string | null = null;
+    for (const rw of candidates) {
+      const reason =
+        sel.state === 'READY'
+          ? this.sim.takeoffDenyReason(sel, rw)
+          : this.sim.landDenyReason(sel, rw);
+      if (reason === null) {
+        if (sel.state === 'READY') this.sim.commandTakeoff(sel.id, rw.id);
+        else this.sim.commandLand(sel.id, rw.id);
+        this.selectedId = null;
+        return;
+      }
+      if (reason !== SILENT_DENY && !firstReason) firstReason = reason;
+    }
+    if (firstReason) {
+      this.hud.toast(firstReason, 'warn');
+      sound.warn();
+    }
+  }
+
+  private keyHold() {
+    if (this.sim.over || this.paused) return;
+    const sel = this.selected();
+    if (!sel) {
+      this.cycleSelection(1);
+      return;
+    }
+    const holds = [...this.sim.holds].sort(
+      (a, b) =>
+        dist(sel.pos, { x: a.def.x, y: a.def.y }) - dist(sel.pos, { x: b.def.x, y: b.def.y }),
+    );
+    let firstReason: string | null = null;
+    for (const h of holds) {
+      const reason = this.sim.holdDenyReason(sel, h);
+      if (reason === null) {
+        this.sim.commandHold(sel.id, h.id);
+        this.selectedId = null;
+        return;
+      }
+      if (reason !== SILENT_DENY && !firstReason) firstReason = reason;
+    }
+    if (firstReason) {
+      this.hud.toast(firstReason, 'warn');
+      sound.warn();
+    }
+  }
+
   private onPointerDown(x: number, y: number) {
     if (this.sim.over || this.paused) return;
     const sel = this.selected();
@@ -183,7 +383,7 @@ export class GameScene extends Phaser.Scene {
 
   private tryCommand(sel: Plane, x: number, y: number): boolean {
     for (const rw of this.sim.runways) {
-      if (this.distToRunway(rw, x, y) > 40) continue;
+      if (this.distToRunway(rw, x, y) > 42) continue;
       const reason =
         sel.state === 'READY'
           ? this.sim.takeoffDenyReason(sel, rw)
@@ -200,11 +400,11 @@ export class GameScene extends Phaser.Scene {
         this.hud.toast(reason, 'warn');
         sound.warn();
         this.denyFlash = { runwayId: rw.id, until: this.time.now + 500 };
-        return true; // click consumed by an invalid target
+        return true;
       }
     }
     for (const h of this.sim.holds) {
-      if (Math.hypot(h.def.x - x, h.def.y - y) > h.def.radius + 24) continue;
+      if (Math.hypot(h.def.x - x, h.def.y - y) > h.def.radius + 26) continue;
       const reason = this.sim.holdDenyReason(sel, h);
       if (reason === null) {
         this.sim.commandHold(sel.id, h.id);
@@ -232,52 +432,6 @@ export class GameScene extends Phaser.Scene {
 
   // ---------- drawing ----------
 
-  private drawStatic() {
-    const g = this.staticG;
-    g.clear();
-
-    drawDashedCircle(
-      g,
-      this.def.center.x,
-      this.def.center.y,
-      this.def.ringRadius,
-      COLORS.inkSoft,
-      1.5,
-      0.28,
-      4,
-      14,
-    );
-
-    if (this.def.terrain) {
-      const pts: { x: number; y: number }[] = [{ x: 0, y: 0 }];
-      const n = 9;
-      for (let i = 0; i <= n; i++) {
-        const y = (WORLD.h / n) * i;
-        const x = 95 + (i % 3 === 0 ? 55 : i % 3 === 1 ? -25 : 15);
-        pts.push({ x, y });
-      }
-      pts.push({ x: 0, y: WORLD.h });
-      g.fillStyle(COLORS.ink, 0.06);
-      g.fillPoints(pts, true);
-      g.lineStyle(2, COLORS.ink, 0.16);
-      for (let i = 1; i < pts.length - 2; i++) {
-        g.lineBetween(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
-      }
-    }
-
-    const xs = this.def.gates.map((gt) => gt.x);
-    const ys = this.def.gates.map((gt) => gt.y);
-    const pad = 38;
-    const bx = Math.min(...xs) - pad;
-    const by = Math.min(...ys) - pad;
-    const bw = Math.max(...xs) - Math.min(...xs) + pad * 2;
-    const bh = Math.max(...ys) - Math.min(...ys) + pad * 2;
-    g.fillStyle(COLORS.paper, 0.85);
-    g.fillRoundedRect(bx, by, bw, bh, 22);
-    g.lineStyle(2, COLORS.ink, 0.3);
-    g.strokeRoundedRect(bx, by, bw, bh, 22);
-  }
-
   private draw(time: number) {
     const t = time / 1000;
     const g = this.g;
@@ -286,41 +440,45 @@ export class GameScene extends Phaser.Scene {
     g.clear();
 
     for (const h of sim.holds) {
-      drawDashedCircle(g, h.def.x, h.def.y, h.def.radius, COLORS.inkSoft, 2, 0.75, 9, 8);
+      g.fillStyle(COLORS.paper, 0.3);
+      g.fillCircle(h.def.x, h.def.y, h.def.radius + 18);
+      drawDashedCircle(g, h.def.x, h.def.y, h.def.radius, COLORS.ink, 2, 0.7, 9, 8);
       for (let i = 0; i < h.def.capacity; i++) {
         const a = -Math.PI / 2 + (i - (h.def.capacity - 1) / 2) * 0.32;
-        const px = h.def.x + Math.cos(a) * (h.def.radius + 15);
-        const py = h.def.y + Math.sin(a) * (h.def.radius + 15);
+        const px = h.def.x + Math.cos(a) * (h.def.radius + 13);
+        const py = h.def.y + Math.sin(a) * (h.def.radius + 13);
         if (i < h.members.length) {
           g.fillStyle(COLORS.ink, 0.7);
           g.fillCircle(px, py, 3.4);
         } else {
-          g.lineStyle(1.5, COLORS.inkSoft, 0.7);
+          g.lineStyle(1.5, COLORS.ink, 0.45);
           g.strokeCircle(px, py, 3.4);
         }
       }
       if (sel && sim.canHold(sel, h)) {
-        const pulse = 0.45 + 0.3 * Math.sin(t * 7);
-        drawDashedCircle(g, h.def.x, h.def.y, h.def.radius + 10, this.def.accent, 3, pulse, 12, 9);
+        const pulse = 0.5 + 0.32 * Math.sin(t * 7);
+        drawDashedCircle(g, h.def.x, h.def.y, h.def.radius + 10, this.def.accent, 3.5, pulse, 12, 9);
       }
     }
 
     for (const rw of sim.runways) this.drawRunway(rw, sel, t);
 
     for (const gate of sim.gates) {
-      g.lineStyle(2, COLORS.ink, 0.55);
-      g.strokeCircle(gate.def.x, gate.def.y, 15);
+      g.fillStyle(COLORS.paper, 0.85);
+      g.fillCircle(gate.def.x, gate.def.y, 14);
+      g.lineStyle(2, COLORS.ink, 0.5);
+      g.strokeCircle(gate.def.x, gate.def.y, 14);
       const occupant = gate.reservedBy ? sim.plane(gate.reservedBy) : null;
       if (occupant && occupant.state === 'AT_GATE') {
         const frac = 1 - occupant.gateTimer / occupant.p.turnaround;
-        g.lineStyle(3.5, this.def.accent, 0.9);
+        g.lineStyle(3.5, this.def.accent, 0.95);
         g.beginPath();
         g.arc(gate.def.x, gate.def.y, 20, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
         g.strokePath();
       }
       if (occupant && occupant.state === 'READY') {
         const isLate = occupant.isDelayed(sim.t);
-        const pulse = 0.5 + 0.4 * Math.sin(t * (isLate ? 10 : 5));
+        const pulse = 0.55 + 0.4 * Math.sin(t * (isLate ? 10 : 5));
         g.lineStyle(3.5, isLate ? COLORS.warn : this.def.accent, pulse);
         g.strokeCircle(gate.def.x, gate.def.y, 21);
       }
@@ -330,7 +488,9 @@ export class GameScene extends Phaser.Scene {
 
     if (sel) {
       g.lineStyle(2.5, COLORS.ink, 0.9);
-      g.strokeCircle(sel.pos.x, sel.pos.y, sel.p.radius + 11);
+      g.strokeCircle(sel.pos.x, sel.pos.y, sel.p.radius + 12);
+      g.lineStyle(2.5, COLORS.paper, 0.7);
+      g.strokeCircle(sel.pos.x, sel.pos.y, sel.p.radius + 15);
     }
 
     if (!sim.over) {
@@ -347,7 +507,7 @@ export class GameScene extends Phaser.Scene {
 
     this.fogG.clear();
     if (sim.fogActive) {
-      this.fogG.fillStyle(0xdedbd2, 0.42);
+      this.fogG.fillStyle(0xe8e4da, 0.48);
       this.fogG.fillRect(0, 0, WORLD.w, WORLD.h);
     }
 
@@ -376,40 +536,56 @@ export class GameScene extends Phaser.Scene {
     const sim = this.sim;
     const closed = rw.isClosed(sim.t);
     const len = rw.def.length;
-    const w = 26;
+    const w = 28;
     const angle = rw.angle();
+
+    // flat shadow pass
+    g.save();
+    g.translateCanvas(rw.def.x + 7, rw.def.y + 8);
+    g.rotateCanvas(angle);
+    g.fillStyle(COLORS.ink, 0.13);
+    g.fillRoundedRect(-len / 2, -w / 2, len, w, 10);
+    g.restore();
 
     g.save();
     g.translateCanvas(rw.def.x, rw.def.y);
     g.rotateCanvas(angle);
 
-    g.fillStyle(COLORS.ink, closed ? 0.22 : 0.88);
-    g.fillRoundedRect(-len / 2, -w / 2, len, w, 9);
+    g.fillStyle(COLORS.ink, closed ? 0.3 : 0.92);
+    g.fillRoundedRect(-len / 2, -w / 2, len, w, 10);
 
     if (!closed) {
-      g.fillStyle(COLORS.bg, 0.85);
-      for (let x = -len / 2 + 22; x < len / 2 - 26; x += 27) {
+      g.fillStyle(COLORS.paper, 0.9);
+      // piano-key threshold stripes
+      for (let k = 0; k < 4; k++) {
+        const ky = -8 + (16 / 3) * k;
+        g.fillRect(-len / 2 + 7, ky - 1.6, 11, 3.2);
+      }
+      // aiming-point bars
+      g.fillRect(-len / 2 + 46, -8, 15, 4.6);
+      g.fillRect(-len / 2 + 46, 3.4, 15, 4.6);
+      // centerline dashes
+      for (let x = -len / 2 + 74; x < len / 2 - 26; x += 27) {
         g.fillRect(x, -1.5, 13, 3);
       }
-      g.fillRect(-len / 2 + 8, -w / 2 + 5, 4, w - 10);
-      const cx = len * 0.3;
+      // direction chevron
+      const cx = len * 0.32;
       g.fillTriangle(cx + 9, 0, cx - 2, -6, cx - 2, 6);
     }
 
     const valid =
-      sel !== null &&
-      (sel.state === 'READY' ? sim.canTakeoff(sel, rw) : sim.canLand(sel, rw));
+      sel !== null && (sel.state === 'READY' ? sim.canTakeoff(sel, rw) : sim.canLand(sel, rw));
     if (valid) {
-      const pulse = 0.45 + 0.3 * Math.sin(t * 7);
-      g.lineStyle(3, this.def.accent, pulse);
-      g.strokeRoundedRect(-len / 2 - 9, -w / 2 - 9, len + 18, w + 18, 13);
+      const pulse = 0.5 + 0.32 * Math.sin(t * 7);
+      g.lineStyle(3.5, this.def.accent, pulse);
+      g.strokeRoundedRect(-len / 2 - 9, -w / 2 - 9, len + 18, w + 18, 14);
     }
 
     if (this.denyFlash && this.denyFlash.runwayId === rw.id) {
       const left = this.denyFlash.until - this.time.now;
       if (left > 0) {
         g.lineStyle(3, COLORS.danger, (left / 500) * 0.9);
-        g.strokeRoundedRect(-len / 2 - 9, -w / 2 - 9, len + 18, w + 18, 13);
+        g.strokeRoundedRect(-len / 2 - 9, -w / 2 - 9, len + 18, w + 18, 14);
       } else {
         this.denyFlash = null;
       }
@@ -418,7 +594,7 @@ export class GameScene extends Phaser.Scene {
     g.restore();
 
     if (closed) {
-      g.lineStyle(4, COLORS.danger, 0.8);
+      g.lineStyle(4, COLORS.danger, 0.85);
       const s = 11;
       g.lineBetween(rw.def.x - s, rw.def.y - s, rw.def.x + s, rw.def.y + s);
       g.lineBetween(rw.def.x - s, rw.def.y + s, rw.def.x + s, rw.def.y - s);
@@ -428,18 +604,28 @@ export class GameScene extends Phaser.Scene {
     const thr = rw.threshold();
     const d = rw.dir();
     label.setText(rw.name());
-    label.setPosition(thr.x - d.x * 30, thr.y - d.y * 30);
-    label.setAlpha(closed ? 0.35 : 0.85);
+    label.setPosition(thr.x - d.x * 34, thr.y - d.y * 34);
+    label.setAlpha(closed ? 0.4 : 0.95);
   }
 
   private drawPlane(p: Plane, sel: Plane | null, t: number) {
     const g = this.g;
     if (p.state === 'GONE') return;
+    const kind: PlaneKind = p.cls === 'small' ? 'prop' : 'jet';
     const departing = ['READY', 'TAXI_OUT', 'TAKEOFF', 'OUTBOUND', 'AT_GATE'].includes(p.state);
-    const color = departing ? this.def.accent : COLORS.ink;
     const scale = p.onGround ? 0.82 : 1;
-    const size = p.p.radius * 1.35 * scale;
-    drawDart(g, p.pos.x, p.pos.y, p.heading, size, color, p.onGround ? 0.92 : 1);
+    const size = p.p.radius * 1.4 * scale;
+    const off = p.onGround ? 4 : 12;
+
+    drawPlaneShape(g, p.pos.x + off, p.pos.y + off * 1.1, p.heading, size, COLORS.ink, 0.15, kind);
+    if (departing) {
+      drawPlaneShape(g, p.pos.x, p.pos.y, p.heading, size, COLORS.paper, 1, kind, {
+        color: COLORS.ink,
+        width: 1.8,
+      });
+    } else {
+      drawPlaneShape(g, p.pos.x, p.pos.y, p.heading, size, COLORS.ink, 1, kind);
+    }
 
     if (p.lowFuel) {
       const frac = Math.max(0, p.fuel / RESERVE_FUEL);
@@ -454,8 +640,8 @@ export class GameScene extends Phaser.Scene {
       const frac = Math.max(0, p.fuel / p.maxFuel);
       const bw = 30;
       const bx = p.pos.x - bw / 2;
-      const by = p.pos.y + p.p.radius + 16;
-      g.fillStyle(COLORS.ink, 0.15);
+      const by = p.pos.y + p.p.radius + 18;
+      g.fillStyle(COLORS.ink, 0.2);
       g.fillRect(bx, by, bw, 4);
       const fc = frac > 0.5 ? COLORS.good : frac > 0.25 ? COLORS.warn : COLORS.danger;
       g.fillStyle(fc, 0.95);
@@ -464,27 +650,47 @@ export class GameScene extends Phaser.Scene {
   }
 
   private syncPlaneLabels(sel: Plane | null) {
+    const sim = this.sim;
+    const tutorial = sim.t < TUTOR_UNTIL;
     const needed = new Set<string>();
-    for (const p of this.sim.planes) {
+    for (const p of sim.planes) {
       if (p.state === 'GONE') continue;
-      const show = sel === p || p.lowFuel || p.isDelayed(this.sim.t);
+      let cap = this.captions.get(p.id);
+      if (cap && cap.until < sim.t) {
+        this.captions.delete(p.id);
+        cap = undefined;
+      }
+      const sub =
+        cap?.text ??
+        (tutorial
+          ? STATE_DESC[p.state]
+          : p.isDelayed(sim.t)
+            ? 'delayed'
+            : p.lowFuel
+              ? 'low fuel'
+              : '');
+      const show = sel === p || cap !== undefined || p.lowFuel || p.isDelayed(sim.t) || (tutorial && sub);
       if (!show) continue;
       needed.add(p.id);
+      const content = sub ? `${p.code} · ${sub}` : p.code;
       let label = this.planeLabels.get(p.id);
       if (!label) {
         label = this.add
-          .text(0, 0, p.code, {
+          .text(0, 0, content, {
             fontFamily: FONT,
-            fontSize: '13px',
+            fontSize: '11.5px',
             fontStyle: '500',
             color: toCss(COLORS.ink),
+            backgroundColor: PILL_BG,
+            align: 'center',
           })
-          .setOrigin(0.5)
-          .setAlpha(0.8)
+          .setPadding(5, 2, 5, 2)
+          .setOrigin(0.5, 0)
           .setDepth(4);
         this.planeLabels.set(p.id, label);
       }
-      label.setPosition(p.pos.x, p.pos.y - p.p.radius - 18);
+      if (label.text !== content) label.setText(content);
+      label.setPosition(p.pos.x, p.pos.y + p.p.radius + (sel === p && p.burnsFuel ? 26 : 14));
     }
     for (const [id, label] of this.planeLabels) {
       if (!needed.has(id)) {

@@ -63,7 +63,11 @@ export class Spawner {
     const terrain = sim.airport.terrain;
     if (terrain) {
       const bearing = ((a * 180) / Math.PI + 360) % 360;
-      if (bearing >= terrain.fromDeg && bearing <= terrain.toDeg) return null;
+      const blocked =
+        terrain.fromDeg <= terrain.toDeg
+          ? bearing >= terrain.fromDeg && bearing <= terrain.toDeg
+          : bearing >= terrain.fromDeg || bearing <= terrain.toDeg;
+      if (blocked) return null;
     }
     const c = sim.airport.center;
     const d = dirOf(a);

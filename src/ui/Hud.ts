@@ -26,7 +26,7 @@ export class Hud {
     const soft = toCss(COLORS.inkSoft);
 
     scene.add
-      .text(30, 22, def.name.toUpperCase(), {
+      .text(30, 22, `${def.name.toUpperCase()} · ${def.code}`, {
         fontFamily: FONT,
         fontSize: '26px',
         fontStyle: '700',
@@ -60,13 +60,15 @@ export class Hud {
       .setDepth(10);
 
     scene.add
-      .text(30, WORLD.h - 34, 'space — pause · m — mute · esc — deselect', {
+      .text(30, WORLD.h - 34, '← → select · R runway · 1-4 pick · H hold · space pause · m mute', {
         fontFamily: FONT,
         fontSize: '13px',
         color: soft,
+        backgroundColor: 'rgba(255,253,247,0.7)',
       })
+      .setPadding(6, 3, 6, 3)
       .setDepth(10)
-      .setAlpha(0.8);
+      .setAlpha(0.9);
 
     this.pauseG = scene.add.graphics().setDepth(20).setVisible(false);
     this.pauseG.fillStyle(COLORS.bg, 0.55);
