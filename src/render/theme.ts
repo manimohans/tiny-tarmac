@@ -173,13 +173,14 @@ export function planeShapePoints(
   heading: number,
   size: number,
   kind: PlaneKind,
+  squash = 1,
 ): { x: number; y: number }[] {
   const shape = kind === 'jet' ? JET : PROP;
   const cos = Math.cos(heading);
   const sin = Math.sin(heading);
   return shape.map(([px, py]) => ({
-    x: x + (px * cos - py * sin) * size,
-    y: y + (px * sin + py * cos) * size,
+    x: x + (px * cos - py * squash * sin) * size,
+    y: y + (px * sin + py * squash * cos) * size,
   }));
 }
 
@@ -193,8 +194,9 @@ export function drawPlaneShape(
   alpha: number,
   kind: PlaneKind,
   stroke?: { color: number; width: number },
+  squash = 1,
 ): void {
-  const pts = planeShapePoints(x, y, heading, size, kind);
+  const pts = planeShapePoints(x, y, heading, size, kind, squash);
   g.fillStyle(fill, alpha);
   g.fillPoints(pts, true);
   if (stroke) {

@@ -81,7 +81,7 @@ export const AIRPORTS: AirportDef[] = [
       mediumMix: [0.2, 0.3],
       heavyMix: [0, 0.05],
     },
-    events: [{ type: 'runwayClosure', firstAt: 100, minGap: 90, maxGap: 150, duration: 20 }],
+    events: [{ type: 'snow', firstAt: 90, minGap: 110, maxGap: 170, duration: 12 }],
   },
   {
     id: 'keywest',
@@ -123,7 +123,10 @@ export const AIRPORTS: AirportDef[] = [
       mediumMix: [0.25, 0.35],
       heavyMix: [0, 0.1],
     },
-    events: [{ type: 'windShift', firstAt: 90, minGap: 80, maxGap: 140, duration: 0 }],
+    events: [
+      { type: 'windShift', firstAt: 90, minGap: 80, maxGap: 140, duration: 0 },
+      { type: 'emergency', firstAt: 130, minGap: 130, maxGap: 220, duration: 0 },
+    ],
   },
   {
     id: 'burbank',
@@ -166,7 +169,10 @@ export const AIRPORTS: AirportDef[] = [
       mediumMix: [0.3, 0.4],
       heavyMix: [0.05, 0.15],
     },
-    events: [{ type: 'runwayClosure', firstAt: 100, minGap: 90, maxGap: 150, duration: 18 }],
+    events: [
+      { type: 'runwayClosure', firstAt: 100, minGap: 90, maxGap: 150, duration: 18 },
+      { type: 'windShift', firstAt: 140, minGap: 110, maxGap: 180, duration: 0 },
+    ],
   },
   {
     id: 'sandiego',
@@ -210,7 +216,10 @@ export const AIRPORTS: AirportDef[] = [
       mediumMix: [0.35, 0.45],
       heavyMix: [0.05, 0.2],
     },
-    events: [{ type: 'runwayClosure', firstAt: 90, minGap: 80, maxGap: 140, duration: 18 }],
+    events: [
+      { type: 'runwayClosure', firstAt: 90, minGap: 80, maxGap: 140, duration: 18 },
+      { type: 'emergency', firstAt: 120, minGap: 120, maxGap: 200, duration: 0 },
+    ],
   },
   {
     id: 'portland',
@@ -256,7 +265,10 @@ export const AIRPORTS: AirportDef[] = [
       mediumMix: [0.35, 0.45],
       heavyMix: [0.1, 0.25],
     },
-    events: [{ type: 'windShift', firstAt: 75, minGap: 70, maxGap: 120, duration: 0 }],
+    events: [
+      { type: 'windShift', firstAt: 75, minGap: 70, maxGap: 120, duration: 0 },
+      { type: 'emergency', firstAt: 110, minGap: 120, maxGap: 200, duration: 0 },
+    ],
   },
   {
     id: 'midway',
@@ -304,7 +316,10 @@ export const AIRPORTS: AirportDef[] = [
       mediumMix: [0.4, 0.5],
       heavyMix: [0.1, 0.25],
     },
-    events: [{ type: 'runwayClosure', firstAt: 90, minGap: 80, maxGap: 140, duration: 18 }],
+    events: [
+      { type: 'runwayClosure', firstAt: 90, minGap: 80, maxGap: 140, duration: 18 },
+      { type: 'emergency', firstAt: 130, minGap: 120, maxGap: 200, duration: 0 },
+    ],
   },
   {
     id: 'seattle',
@@ -354,7 +369,10 @@ export const AIRPORTS: AirportDef[] = [
       mediumMix: [0.4, 0.45],
       heavyMix: [0.15, 0.35],
     },
-    events: [{ type: 'fog', firstAt: 100, minGap: 90, maxGap: 150, duration: 22 }],
+    events: [
+      { type: 'fog', firstAt: 100, minGap: 90, maxGap: 150, duration: 22 },
+      { type: 'snow', firstAt: 150, minGap: 140, maxGap: 220, duration: 10 },
+    ],
   },
   {
     id: 'sanfrancisco',
@@ -408,6 +426,7 @@ export const AIRPORTS: AirportDef[] = [
     events: [
       { type: 'fog', firstAt: 90, minGap: 80, maxGap: 130, duration: 24 },
       { type: 'windShift', firstAt: 120, minGap: 110, maxGap: 170, duration: 0 },
+      { type: 'emergency', firstAt: 100, minGap: 110, maxGap: 190, duration: 0 },
     ],
   },
   {
@@ -464,6 +483,8 @@ export const AIRPORTS: AirportDef[] = [
     events: [
       { type: 'fog', firstAt: 110, minGap: 100, maxGap: 160, duration: 22 },
       { type: 'runwayClosure', firstAt: 130, minGap: 110, maxGap: 170, duration: 16 },
+      { type: 'vip', firstAt: 70, minGap: 90, maxGap: 150, duration: 0 },
+      { type: 'emergency', firstAt: 160, minGap: 140, maxGap: 220, duration: 0 },
     ],
   },
 ];

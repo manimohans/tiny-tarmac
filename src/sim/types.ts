@@ -45,7 +45,13 @@ export interface HoldDef {
   capacity: number;
 }
 
-export type ScheduledEventType = 'windShift' | 'runwayClosure' | 'fog';
+export type ScheduledEventType =
+  | 'windShift'
+  | 'runwayClosure'
+  | 'fog'
+  | 'emergency'
+  | 'snow'
+  | 'vip';
 
 export interface ScheduledEventDef {
   type: ScheduledEventType;
@@ -114,8 +120,10 @@ export type Tone = 'info' | 'warn' | 'danger' | 'good';
 
 export type SimEvent =
   | { kind: 'toast'; text: string; tone: Tone }
-  | { kind: 'landed'; planeId: string }
-  | { kind: 'departed'; planeId: string }
+  | { kind: 'landed'; planeId: string; points: number; at: Vec }
+  | { kind: 'departed'; planeId: string; points: number; at: Vec }
+  | { kind: 'emergency'; planeId: string }
+  | { kind: 'vipflight'; planeId: string }
   | { kind: 'cleared' }
   | { kind: 'cancelled'; code: string }
   | { kind: 'goaround'; code: string; planeId: string }

@@ -34,7 +34,11 @@ export class Plane {
   gateTimer = 0;
   readySince = 0;
   warnedLowFuel = false;
-  private approachPhase: 'fix' | 'final' = 'fix';
+  emergency = false;
+  vip = false;
+  /** Smoothed turn ratio in [-1, 1]; used by the renderer for banking. */
+  bank = 0;
+  approachPhase: 'fix' | 'final' = 'fix';
   private rollElapsed = 0;
   private taxiT = 0;
   private taxiFrom: Vec = { x: 0, y: 0 };
@@ -127,6 +131,7 @@ export class Plane {
   }
 
   update(sim: Simulation, dt: number): void {
+    this.bank += (0 - this.bank) * Math.min(1, dt * 2.5);
     if (this.burnsFuel) {
       this.fuel -= dt;
       if (!this.warnedLowFuel && this.fuel <= RESERVE_FUEL) {
@@ -196,6 +201,7 @@ export class Plane {
           this.state = 'AT_GATE';
           this.gateTimer = this.p.turnaround;
           this.heading = -Math.PI / 2; // park nose-up at the gate
+          this.emergency = false; // it made it down; the outbound leg is routine
         }
         break;
       }
@@ -260,6 +266,8 @@ export class Plane {
     const want = Math.atan2(target.y - this.pos.y, target.x - this.pos.x);
     const diff = wrapAngle(want - this.heading);
     const maxTurn = this.p.turn * dt;
+    const ratio = maxTurn > 1e-6 ? clamp(diff / maxTurn, -1, 1) : 0;
+    this.bank += (ratio - this.bank) * Math.min(1, dt * 7);
     this.heading = wrapAngle(this.heading + clamp(diff, -maxTurn, maxTurn));
     this.advance(speed, dt);
   }

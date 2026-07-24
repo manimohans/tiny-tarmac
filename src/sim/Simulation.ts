@@ -1,5 +1,5 @@
 import { findContacts, type Contact } from './Collision';
-import { CLASS_PARAMS } from './constants';
+import { CLASS_PARAMS, RESERVE_FUEL } from './constants';
 import { Gate } from './Gate';
 import { HoldingStack } from './HoldingStack';
 import { dist, type Vec } from './math';
@@ -39,6 +39,9 @@ export class Simulation {
   private events: SimEvent[] = [];
   private schedule: { def: ScheduledEventDef; nextAt: number }[];
   private idCounter = 0;
+  private snowChain: string[] = [];
+  private snowCurrent: string | null = null;
+  private snowDuration = 12;
 
   constructor(airport: AirportDef, opts: SimOptions = {}) {
     this.airport = airport;
@@ -62,6 +65,7 @@ export class Simulation {
     this.t += dt;
     this.spawner?.update(this, dt);
     this.runSchedule();
+    this.updateSnow();
     for (const p of this.planes) {
       p.update(this, dt);
       if (this.over) return;
@@ -175,16 +179,19 @@ export class Simulation {
   completeLanding(plane: Plane): void {
     this.releaseRunway(plane);
     this.scoring.landings++;
-    this.scoring.score++;
+    const points = (plane.vip ? 3 : 1) + (plane.emergency ? 2 : 0);
+    this.scoring.score += points;
     plane.beginTaxiIn();
-    this.pushEvent({ kind: 'landed', planeId: plane.id });
+    this.pushEvent({ kind: 'landed', planeId: plane.id, points, at: { ...plane.pos } });
+    if (plane.emergency) this.toast(`${plane.code} down safely — emergency handled`, 'good');
   }
 
   completeDeparture(plane: Plane): void {
     plane.state = 'GONE';
     this.scoring.departures++;
-    this.scoring.score++;
-    this.pushEvent({ kind: 'departed', planeId: plane.id });
+    const points = plane.vip ? 3 : 1;
+    this.scoring.score += points;
+    this.pushEvent({ kind: 'departed', planeId: plane.id, points, at: { ...plane.pos } });
   }
 
   cancelDeparture(plane: Plane): void {
@@ -264,7 +271,57 @@ export class Simulation {
         this.toast('Fog rolling in — approaches are slow', 'warn');
         break;
       }
+      case 'emergency': {
+        const candidates = this.planes.filter(
+          (p) =>
+            ['INBOUND', 'ORBITING', 'HOLDING'].includes(p.state) && !p.emergency && !p.vip,
+        );
+        if (candidates.length === 0) break;
+        const p = candidates[Math.floor(this.rng() * candidates.length)];
+        p.emergency = true;
+        p.fuel = Math.min(p.fuel, RESERVE_FUEL + 12);
+        this.pushEvent({ kind: 'emergency', planeId: p.id });
+        this.toast(`MAYDAY — ${p.code} declares an emergency`, 'danger');
+        break;
+      }
+      case 'vip': {
+        const inbound = this.planes.filter(
+          (p) => p.state === 'INBOUND' && !p.vip && !p.emergency,
+        );
+        if (inbound.length === 0) break;
+        const c = this.airport.center;
+        const p = inbound.reduce((a, b) => (dist(a.pos, c) > dist(b.pos, c) ? a : b));
+        p.vip = true;
+        this.pushEvent({ kind: 'vipflight', planeId: p.id });
+        this.toast(`VIP flight ${p.code} inbound — worth triple`, 'info');
+        break;
+      }
+      case 'snow': {
+        this.snowChain = this.runways.map((r) => r.id);
+        this.snowDuration = def.duration;
+        this.toast('Snow moving in — plows will sweep each runway', 'warn');
+        break;
+      }
     }
+  }
+
+  /** Snow closes runways one at a time; the next closes when the previous reopens. */
+  private updateSnow(): void {
+    if (this.snowCurrent) {
+      if (this.runway(this.snowCurrent).isClosed(this.t)) return;
+      this.snowCurrent = null;
+    }
+    if (this.snowChain.length === 0) return;
+    const r = this.runway(this.snowChain[0]);
+    if (this.hasGroundUser(r)) return; // wait for the roll/taxi to finish
+    this.snowChain.shift();
+    r.closedUntil = this.t + this.snowDuration;
+    const approacher = this.planes.find(
+      (p) => p.state === 'ON_APPROACH' && p.runwayId === r.id,
+    );
+    if (approacher) this.goAround(approacher);
+    this.snowCurrent = r.id;
+    this.toast(`Runway ${r.name()} closed for plowing`, 'warn');
   }
 
   private hasGroundUser(r: Runway): boolean {

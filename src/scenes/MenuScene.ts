@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { AIRPORTS } from '../config/airports';
+import { dailyAirport, dailySeed, dateKey, MEDAL_COLORS, medalTiers } from '../meta';
 import { COLORS, drawDashedCircle, drawPlaneShape, FONT, shadowRoundedRect, toCss } from '../render/theme';
 import { WORLD } from '../sim/constants';
 import { getBest, hasSeenHowTo } from '../storage';
@@ -24,6 +25,7 @@ export class MenuScene extends Phaser.Scene {
   private orbiters!: { angle: number; r: number; speed: number; size: number }[];
   private hits!: CardHit[];
   private howToRect!: { x: number; y: number; w: number; h: number };
+  private dailyRect!: { x: number; y: number; w: number; h: number };
 
   constructor() {
     super('menu');
@@ -67,6 +69,52 @@ export class MenuScene extends Phaser.Scene {
       .setDepth(2);
 
     const cardG = this.add.graphics().setDepth(1);
+
+    // daily shift banner — same city + same traffic for everyone today
+    const daily = dailyAirport();
+    const dKey = dateKey();
+    const dailyBest = getBest(`daily-${dKey}`);
+    this.dailyRect = { x: WORLD.w / 2 - 310, y: 232, w: 620, h: 62 };
+    const dr = this.dailyRect;
+    shadowRoundedRect(cardG, dr.x, dr.y, dr.w, dr.h, 14, COLORS.paper, 9);
+    cardG.fillStyle(daily.theme.land, 1);
+    cardG.fillRoundedRect(dr.x, dr.y, 12, dr.h, { tl: 14, tr: 0, bl: 14, br: 0 });
+    cardG.fillStyle(daily.accent, 1);
+    cardG.fillCircle(dr.x + 44, dr.y + 31, 16);
+    this.add
+      .text(dr.x + 44, dr.y + 31, daily.code, {
+        fontFamily: FONT,
+        fontSize: '9px',
+        fontStyle: '700',
+        color: toCss(COLORS.paper),
+      })
+      .setOrigin(0.5)
+      .setDepth(2);
+    this.add
+      .text(dr.x + 76, dr.y + 14, `DAILY SHIFT — ${daily.name}`, {
+        fontFamily: FONT,
+        fontSize: '17px',
+        fontStyle: '700',
+        color: ink,
+      })
+      .setLetterSpacing(1.5)
+      .setDepth(2);
+    this.add
+      .text(dr.x + 76, dr.y + 38, 'same traffic for everyone · all cities open · resets at midnight', {
+        fontFamily: FONT,
+        fontSize: '12px',
+        color: soft,
+      })
+      .setDepth(2);
+    this.add
+      .text(dr.x + dr.w - 24, dr.y + 31, dailyBest > 0 ? `best ${dailyBest}` : 'play →', {
+        fontFamily: FONT,
+        fontSize: '15px',
+        fontStyle: '700',
+        color: toCss(daily.accent),
+      })
+      .setOrigin(1, 0.5)
+      .setDepth(2);
 
     AIRPORTS.forEach((def, i) => {
       const x = X0 + (i % COLS) * (CARD_W + GAP_X);
@@ -135,6 +183,18 @@ export class MenuScene extends Phaser.Scene {
             color: best > 0 ? toCss(def.accent) : soft,
           })
           .setDepth(2);
+        const tiers = medalTiers(def);
+        (['bronze', 'silver', 'gold'] as const).forEach((m, mi) => {
+          const mx = x + CARD_W - 78 + mi * 22;
+          const my = y + 158;
+          if (best >= tiers[m]) {
+            cardG.fillStyle(MEDAL_COLORS[m], 1);
+            cardG.fillCircle(mx, my, 6);
+          } else {
+            cardG.lineStyle(1.5, COLORS.inkSoft, 0.55);
+            cardG.strokeCircle(mx, my, 6);
+          }
+        });
       }
     });
 
@@ -166,6 +226,12 @@ export class MenuScene extends Phaser.Scene {
       if (p.x >= hr.x && p.x <= hr.x + hr.w && p.y >= hr.y && p.y <= hr.y + hr.h) {
         sound.select();
         this.scene.start('howto', { from: 'menu' });
+        return;
+      }
+      const dRect = this.dailyRect;
+      if (p.x >= dRect.x && p.x <= dRect.x + dRect.w && p.y >= dRect.y && p.y <= dRect.y + dRect.h) {
+        sound.confirm();
+        this.scene.start('game', { airportId: daily.id, seed: dailySeed(), daily: dKey });
         return;
       }
       for (const hit of this.hits) {

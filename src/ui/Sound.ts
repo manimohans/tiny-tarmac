@@ -1,6 +1,7 @@
 class SoundEngine {
   muted = false;
   private ctx: AudioContext | null = null;
+  private ambient: { gain: GainNode; oscs: OscillatorNode[] } | null = null;
 
   private ensure(): AudioContext | null {
     if (this.muted) return null;
@@ -33,7 +34,45 @@ class SoundEngine {
 
   toggleMute(): boolean {
     this.muted = !this.muted;
+    if (this.muted) this.stopAmbient();
     return this.muted;
+  }
+
+  /** Very quiet tower-room hum under the game; starts after the first user gesture. */
+  startAmbient(): void {
+    const ctx = this.ensure();
+    if (!ctx || this.ambient) return;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.013, ctx.currentTime + 2.5);
+    gain.connect(ctx.destination);
+    const o1 = ctx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.value = 52;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = 78.5;
+    const o2gain = ctx.createGain();
+    o2gain.gain.value = 0.4;
+    o1.connect(gain);
+    o2.connect(o2gain).connect(gain);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.11;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.005;
+    lfo.connect(lfoGain).connect(gain.gain);
+    o1.start();
+    o2.start();
+    lfo.start();
+    this.ambient = { gain, oscs: [o1, o2, lfo] };
+  }
+
+  stopAmbient(): void {
+    if (!this.ambient || !this.ctx) return;
+    const a = this.ambient;
+    this.ambient = null;
+    a.gain.gain.linearRampToValueAtTime(0.0001, this.ctx.currentTime + 0.4);
+    setTimeout(() => a.oscs.forEach((o) => o.stop()), 600);
   }
 
   select(): void {

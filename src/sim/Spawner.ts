@@ -26,8 +26,30 @@ export class Spawner {
   update(sim: Simulation, dt: number): void {
     this.next -= dt;
     if (this.next > 0) return;
-    if (this.trySpawn(sim)) this.next = this.interval(sim.t) * range(sim.rng, 0.8, 1.2);
-    else this.next = 0.9; // edges crowded; retry shortly
+    if (this.trySpawn(sim)) {
+      this.next =
+        this.interval(sim.t) * range(sim.rng, 0.8, 1.2) * this.pressureMultiplier(sim);
+    } else {
+      this.next = 0.9; // edges crowded; retry shortly
+    }
+  }
+
+  /**
+   * Adaptive difficulty director: watch how loaded the player is and breathe —
+   * stretch the spawn gap when they're drowning, tighten it when they're cruising.
+   */
+  pressureMultiplier(sim: Simulation): number {
+    const waiting = sim.planes.filter(
+      (p) => p.state === 'ORBITING' || p.state === 'HOLDING',
+    ).length;
+    const lowFuel = sim.planes.filter((p) => p.lowFuel).length;
+    const gatesTaken =
+      sim.gates.filter((g) => !g.free).length / Math.max(1, sim.gates.length);
+    const stress =
+      (waiting / (sim.runways.length + 1)) * 0.55 + lowFuel * 0.5 + gatesTaken * 0.45;
+    let mult = clamp(0.85 + stress * 0.55, 0.85, 2.4);
+    if (lowFuel >= 2) mult = Math.max(mult, 2.0); // mercy: never pile on during a fuel crisis
+    return mult;
   }
 
   private classFor(sim: Simulation): PlaneClass {
