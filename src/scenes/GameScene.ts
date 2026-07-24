@@ -68,6 +68,10 @@ export class GameScene extends Phaser.Scene {
 
     this.hud = new Hud(this, this.def);
 
+    if (import.meta.env.DEV) {
+      (window as unknown as Record<string, unknown>).__sim = this.sim;
+    }
+
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onPointerDown(p.x, p.y));
     this.input.keyboard!.on('keydown-SPACE', () => {
       if (!this.sim.over) this.paused = !this.paused;

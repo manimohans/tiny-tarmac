@@ -8,6 +8,7 @@
     "moduleResolution": "bundler",
     "isolatedModules": true,
     "moduleDetection": "force",
+    "types": ["vite/client"],
     "noEmit": true,
     "strict": true,
     "noUnusedLocals": true,
