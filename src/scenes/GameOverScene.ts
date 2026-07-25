@@ -109,10 +109,10 @@ export class GameOverScene extends Phaser.Scene {
     badges.forEach((b, i) => {
       const bx = cx + (i - (badges.length - 1) / 2) * 190;
       if (b.medal) {
-        drawMetalMedal(g, bx - 62, 428, 9, b.medal);
+        drawMetalMedal(g, bx - 80, 428, 9, b.medal);
       } else {
         g.fillStyle(b.color, 1);
-        g.fillCircle(bx - 62, 428, 7);
+        g.fillCircle(bx - 70, 428, 7);
       }
       const badge = this.add
         .text(bx + 8, 428, b.text, {
