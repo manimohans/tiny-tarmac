@@ -13,6 +13,7 @@ import { medalFor, type Medal } from '../meta';
 import { setupCamera } from '../render/dpr';
 import { APPROACH_DIST, RESERVE_FUEL, WORLD } from '../sim/constants';
 import { dist, quadBezier, type Vec } from '../sim/math';
+import { mulberry32 } from '../sim/rng';
 import type { Plane } from '../sim/Plane';
 import type { Runway } from '../sim/Runway';
 import { SILENT_DENY, Simulation } from '../sim/Simulation';
@@ -104,7 +105,11 @@ export class GameScene extends Phaser.Scene {
     this.puffs = [];
     this.samples = [];
     this.nextSampleAt = 5;
-    this.timeStartMinute = randomStartMinute();
+    // seeded runs (daily shift, dev shortcut) get a deterministic time of day
+    this.timeStartMinute =
+      this.startSeed !== null
+        ? randomStartMinute(mulberry32(this.startSeed))
+        : randomStartMinute();
 
     this.staticG = this.add.graphics().setDepth(0);
     this.timeG = this.add.graphics().setDepth(1.5);

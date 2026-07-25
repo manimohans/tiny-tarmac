@@ -29,8 +29,6 @@ export class BootScene extends Phaser.Scene {
     ];
     for (const id of cityIds) {
       this.load.image(`hero-${id}`, `/assets/cities/${id}.webp`);
-    }
-    for (const id of cityIds.filter((id) => id !== 'dubai')) {
       this.load.image(`ticket-${id}`, `/assets/tickets/${id}.png`);
     }
   }
