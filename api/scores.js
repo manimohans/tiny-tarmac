@@ -17,12 +17,7 @@ const VALID_AIRPORTS = new Set([
 
 const MAX_SCORE = 2000;
 
-interface UpstashResult {
-  result?: unknown;
-  error?: string;
-}
-
-async function redisPipeline(commands: string[][]): Promise<UpstashResult[]> {
+async function redisPipeline(commands) {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('storage-not-configured');
@@ -32,11 +27,11 @@ async function redisPipeline(commands: string[][]): Promise<UpstashResult[]> {
     body: JSON.stringify(commands),
   });
   if (!res.ok) throw new Error(`redis ${res.status}`);
-  return (await res.json()) as UpstashResult[];
+  return res.json();
 }
 
-function toDistribution(flat: unknown): { dist: Record<number, number>; total: number } {
-  const dist: Record<number, number> = {};
+function toDistribution(flat) {
+  const dist = {};
   let total = 0;
   if (Array.isArray(flat)) {
     for (let i = 0; i + 1 < flat.length; i += 2) {
@@ -51,8 +46,7 @@ function toDistribution(flat: unknown): { dist: Record<number, number>; total: n
   return { dist, total };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export default async function handler(req: any, res: any) {
+export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -60,7 +54,7 @@ export default async function handler(req: any, res: any) {
 
   try {
     if (req.method === 'POST') {
-      const body = (req.body ?? {}) as { airportId?: unknown; score?: unknown };
+      const body = req.body ?? {};
       const airportId = String(body.airportId ?? '');
       const score = Number(body.score);
       if (
@@ -81,7 +75,7 @@ export default async function handler(req: any, res: any) {
     }
 
     if (req.method === 'GET') {
-      const airportId = String(req.query?.airport ?? '');
+      const airportId = String((req.query && req.query.airport) ?? '');
       if (!VALID_AIRPORTS.has(airportId)) {
         return res.status(400).json({ error: 'unknown airport' });
       }
