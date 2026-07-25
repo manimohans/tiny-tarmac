@@ -35,12 +35,25 @@ const config: Phaser.Types.Core.GameConfig = {
   scene: [BootScene, MenuScene, HowToScene, GameScene, GameOverScene],
 };
 
-const fonts = ['400 16px Rubik', '500 16px Rubik', '700 16px Rubik'];
-Promise.all(fonts.map((f) => document.fonts.load(f)))
-  .catch(() => undefined)
-  .then(() => {
-    new Phaser.Game(config);
-    window.requestAnimationFrame(() => {
-      document.querySelector('#launch-screen')?.classList.add('is-hidden');
+// Phones are gated for now: the fixed 1600x1000 playfield shrinks below
+// playability on small displays. Tablets and up are fine.
+const MIN_SCREEN_DIM = 500;
+const smallestScreenDim = Math.min(
+  window.screen?.width || Infinity,
+  window.screen?.height || Infinity,
+);
+
+if (smallestScreenDim < MIN_SCREEN_DIM) {
+  document.getElementById('small-screen')?.removeAttribute('hidden');
+  document.querySelector('#launch-screen')?.classList.add('is-hidden');
+} else {
+  const fonts = ['400 16px Rubik', '500 16px Rubik', '700 16px Rubik'];
+  Promise.all(fonts.map((f) => document.fonts.load(f)))
+    .catch(() => undefined)
+    .then(() => {
+      new Phaser.Game(config);
+      window.requestAnimationFrame(() => {
+        document.querySelector('#launch-screen')?.classList.add('is-hidden');
+      });
     });
-  });
+}

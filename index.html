@@ -130,6 +130,79 @@
       </div>
     </div>
     <div id="app"></div>
+    <div id="small-screen" hidden>
+      <div class="ss-plane">✈️</div>
+      <h1>TINY TARMAC</h1>
+      <div class="ss-runway"></div>
+      <p class="ss-lead">this tower needs a bigger screen</p>
+      <p class="ss-sub">
+        ten little airports, one very busy sky — best played on a laptop, desktop, or tablet.
+        the shift will be waiting for you.
+      </p>
+      <p class="ss-url">tinytarmac.vercel.app</p>
+    </div>
+    <style>
+      #small-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 30;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 32px;
+        background: #f4efe3;
+        color: #33302b;
+      }
+      #small-screen[hidden] {
+        display: none;
+      }
+      #small-screen .ss-plane {
+        font-size: 44px;
+        margin-bottom: 10px;
+      }
+      #small-screen h1 {
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: 6px;
+        margin: 0 0 18px;
+      }
+      #small-screen .ss-runway {
+        width: 190px;
+        height: 10px;
+        border-radius: 5px;
+        background-color: #33302b;
+        background-image: repeating-linear-gradient(
+          90deg,
+          transparent 0 14px,
+          #fffdf7 14px 24px
+        );
+        background-size: 100% 3px;
+        background-position: center;
+        background-repeat: no-repeat;
+        margin-bottom: 22px;
+      }
+      #small-screen .ss-lead {
+        font-size: 17px;
+        font-weight: 500;
+        margin: 0 0 10px;
+      }
+      #small-screen .ss-sub {
+        font-size: 14px;
+        color: #8a8478;
+        max-width: 340px;
+        line-height: 1.5;
+        margin: 0 0 26px;
+      }
+      #small-screen .ss-url {
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: #2ea394;
+        margin: 0;
+      }
+    </style>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
