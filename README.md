@@ -57,6 +57,7 @@ identical traffic sequence, once per day.
 | `R` | Clear to the least-busy runway |
 | `1`–`4` | Clear to a specific runway |
 | `H` | Send to the nearest holding pattern |
+| `F` | Fast-forward time — 1×, 2×, 3×, 4× |
 | `Space` / `M` / `Esc` | Pause / mute / deselect |
 
 Fair warning: a vectored plane keeps flying its heading until you give it a new clearance.

@@ -158,10 +158,11 @@ export class HowToScene extends Phaser.Scene {
       { cap: 'R', label: 'clear to runway' },
       { cap: '1-4', label: 'pick a runway', wide: true },
       { cap: 'H', label: 'hold' },
+      { cap: 'F', label: 'speed ×1-4' },
       { cap: 'space', label: 'pause', wide: true },
       { cap: 'M', label: 'mute' },
     ];
-    let kx = WORLD.w / 2 - 470;
+    let kx = WORLD.w / 2 - 555;
     for (const k of keys) {
       const kw = k.wide ? 58 : 36;
       g.fillStyle(COLORS.ink, 0.14);

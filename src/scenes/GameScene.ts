@@ -75,6 +75,7 @@ export class GameScene extends Phaser.Scene {
   private startSeed: number | null = null;
   private dailyKey: string | null = null;
   private timeStartMinute = 0;
+  private speed = 1;
 
   constructor() {
     super('game');
@@ -148,8 +149,9 @@ export class GameScene extends Phaser.Scene {
       this.runwayLabels.set(rw.id, label);
     }
 
+    this.speed = 1;
     this.createTutorialLabels();
-    this.hud = new Hud(this, this.def);
+    this.hud = new Hud(this, this.def, () => this.cycleSpeed());
     this.edgeWarningText = this.add
       .text(WORLD.w / 2, 80, '', {
         fontFamily: FONT,
@@ -196,6 +198,7 @@ export class GameScene extends Phaser.Scene {
     kb.on('keydown-RIGHT', () => this.keyDirection(0, 'EAST'));
     kb.on('keydown-UP', () => this.keyDirection(-Math.PI / 2, 'NORTH'));
     kb.on('keydown-DOWN', () => this.keyDirection(Math.PI / 2, 'SOUTH'));
+    kb.on('keydown-F', () => this.cycleSpeed());
     kb.on('keydown-R', () => this.keyRunway(null));
     kb.on('keydown-H', () => this.keyHold());
     (['ONE', 'TWO', 'THREE', 'FOUR'] as const).forEach((key, i) => {
@@ -249,9 +252,9 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (!this.paused) {
-      this.acc += dtReal;
+      this.acc += dtReal * this.speed;
       let guard = 0;
-      while (this.acc >= STEP && guard++ < 8) {
+      while (this.acc >= STEP && guard++ < 12) {
         this.sim.update(STEP);
         this.acc -= STEP;
       }
@@ -262,8 +265,14 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.updateTutorialFade();
-    this.hud.update(this.sim, this.paused, this.currentTimeOfDay());
+    this.hud.update(this.sim, this.paused, this.currentTimeOfDay(), this.speed);
     this.draw(time);
+  }
+
+  private cycleSpeed() {
+    if (this.sim.over) return;
+    this.speed = this.speed >= 4 ? 1 : this.speed + 1;
+    sound.select();
   }
 
   private currentTimeOfDay(): TimeOfDaySnapshot {

@@ -17,12 +17,14 @@ export class Hud {
   private score: Phaser.GameObjects.Text;
   private clock: Phaser.GameObjects.Text;
   private clockDetail: Phaser.GameObjects.Text;
+  private speedPill: Phaser.GameObjects.Text;
+  private accentCss: string;
   private windG: Phaser.GameObjects.Graphics;
   private pauseG: Phaser.GameObjects.Graphics;
   private pauseText: Phaser.GameObjects.Text;
   private toasts: Phaser.GameObjects.Text[] = [];
 
-  constructor(scene: Phaser.Scene, def: AirportDef) {
+  constructor(scene: Phaser.Scene, def: AirportDef, onCycleSpeed?: () => void) {
     this.scene = scene;
     const ink = toCss(COLORS.ink);
     const soft = toCss(COLORS.inkSoft);
@@ -55,6 +57,25 @@ export class Hud {
       .setOrigin(1, 0)
       .setLetterSpacing(3)
       .setDepth(10);
+    this.accentCss = toCss(def.accent);
+    this.speedPill = scene.add
+      .text(WORLD.w - 30, 92, '1×', {
+        fontFamily: FONT,
+        fontSize: '15px',
+        fontStyle: '700',
+        color: ink,
+        backgroundColor: 'rgba(255,253,247,0.85)',
+      })
+      .setPadding(9, 4, 9, 4)
+      .setOrigin(1, 0)
+      .setDepth(10)
+      .setInteractive({ useHandCursor: true });
+    if (onCycleSpeed) this.speedPill.on('pointerdown', onCycleSpeed);
+    scene.add
+      .text(WORLD.w - 30, 124, 'SPEED · F', { fontFamily: FONT, fontSize: '10px', color: soft })
+      .setOrigin(1, 0)
+      .setLetterSpacing(3)
+      .setDepth(10);
 
     this.clock = scene.add
       .text(WORLD.w / 2, 15, '00:00', {
@@ -79,7 +100,7 @@ export class Hud {
       .text(
         30,
         WORLD.h - 34,
-        'S select · arrows steer · R runway · 1-4 pick · H hold · space pause · M mute',
+        'S select · arrows steer · R runway · 1-4 pick · H hold · F speed · space pause · M mute',
         {
           fontFamily: FONT,
           fontSize: '13px',
@@ -107,7 +128,9 @@ export class Hud {
       .setVisible(false);
   }
 
-  update(sim: Simulation, paused: boolean, timeOfDay: TimeOfDaySnapshot): void {
+  update(sim: Simulation, paused: boolean, timeOfDay: TimeOfDaySnapshot, speed = 1): void {
+    this.speedPill.setText(`${speed}×`);
+    this.speedPill.setColor(speed > 1 ? this.accentCss : toCss(COLORS.ink));
     this.score.setText(String(sim.scoring.score));
     const m = Math.floor(sim.t / 60);
     const s = Math.floor(sim.t % 60);
