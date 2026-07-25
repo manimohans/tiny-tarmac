@@ -40,4 +40,7 @@ Promise.all(fonts.map((f) => document.fonts.load(f)))
   .catch(() => undefined)
   .then(() => {
     new Phaser.Game(config);
+    window.requestAnimationFrame(() => {
+      document.querySelector('#launch-screen')?.classList.add('is-hidden');
+    });
   });

@@ -5,6 +5,13 @@ import { mulberry32, pick, range, type Rng } from '../sim/rng';
 import type { AirportDef, EdgeSide } from '../sim/types';
 import { drawEmblem } from './landmarks';
 import {
+  drawLocalAirportIdentity,
+  drawLocalArchitecture,
+  drawLocalGeography,
+  localIdentityZones,
+} from './localIdentity';
+import { getAirfieldLayout, type AirfieldLayout, type MapRect as Rect } from './airportLayout';
+import {
   COLORS,
   drawDashedCircle,
   longShadowCircle,
@@ -14,13 +21,6 @@ import {
 
 const W = WORLD.w;
 const H = WORLD.h;
-
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -56,14 +56,6 @@ function runwayRects(def: AirportDef): Rect[] {
   });
 }
 
-function gatesBounds(def: AirportDef): Rect {
-  const xs = def.gates.map((g) => g.x);
-  const ys = def.gates.map((g) => g.y);
-  const minX = Math.min(...xs);
-  const minY = Math.min(...ys);
-  return { x: minX, y: minY, w: Math.max(...xs) - minX, h: Math.max(...ys) - minY };
-}
-
 function nearWater(def: AirportDef, x: number, y: number, margin: number): boolean {
   for (const side of def.waterEdges ?? []) {
     if (side === 'west' && x < margin) return true;
@@ -78,8 +70,10 @@ function nearWater(def: AirportDef, x: number, y: number, margin: number): boole
 export function drawScenery(g: Phaser.GameObjects.Graphics, def: AirportDef): void {
   const rng = mulberry32(hash(def.id));
   const clear = runwayRects(def);
-  const gb = gatesBounds(def);
+  const layout = getAirfieldLayout(def);
+  const gb = layout.gateBounds;
   clear.push({ x: gb.x - 70, y: gb.y - 80, w: gb.w + 140, h: gb.h + 230 });
+  clear.push(...localIdentityZones(def.id));
 
   g.fillStyle(def.theme.land, 1);
   g.fillRect(0, 0, W, H);
@@ -89,9 +83,11 @@ export function drawScenery(g: Phaser.GameObjects.Graphics, def: AirportDef): vo
   if (def.terrain) drawMountains(g, def, rng);
   for (const side of def.waterEdges ?? []) drawWaterEdge(g, def, side, rng);
   if (def.river) drawRiver(g, def, rng);
+  drawLocalGeography(g, def);
   drawGrid(g);
   drawHouses(g, def, rng, clear);
   drawTrees(g, def, rng, clear);
+  drawLocalArchitecture(g, def);
 
   if (def.landmark) {
     g.fillStyle(COLORS.ink, 0.07);
@@ -101,7 +97,8 @@ export function drawScenery(g: Phaser.GameObjects.Graphics, def: AirportDef): vo
 
   drawDashedCircle(g, def.center.x, def.center.y, def.ringRadius, COLORS.ink, 1.5, 0.2, 4, 14);
 
-  drawAirfield(g, def, rng, gb);
+  drawAirfield(g, def, rng, layout);
+  drawLocalAirportIdentity(g, def);
 }
 
 function drawPatches(
@@ -328,22 +325,9 @@ function drawAirfield(
   g: Phaser.GameObjects.Graphics,
   def: AirportDef,
   rng: Rng,
-  gb: Rect,
+  layout: AirfieldLayout,
 ): void {
-  const gatesCy = gb.y + gb.h / 2;
-  const runwaysCy = def.runways.reduce((s, r) => s + r.y, 0) / Math.max(1, def.runways.length);
-  const minRy = Math.min(...def.runways.map((r) => r.y));
-  const maxRy = Math.max(...def.runways.map((r) => r.y));
-  const satellites = minRy < gatesCy && maxRy > gatesCy;
-  const buildingBelow = satellites || gatesCy >= runwaysCy;
-
-  const apron: Rect = {
-    x: gb.x - 46,
-    y: gb.y - 44,
-    w: gb.w + 92,
-    h: gb.h + (buildingBelow ? 152 : 88),
-  };
-  if (!buildingBelow) apron.y -= 64;
+  const { apron, buildingBelow, gateBounds: gb, gatesCy, satellites } = layout;
 
   // taxiway curves from runway ends to the apron
   for (const r of def.runways) {

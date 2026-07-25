@@ -10,6 +10,25 @@ describe('failure and penalty conditions', () => {
     run(sim, 5);
     expect(sim.over).not.toBeNull();
     expect(sim.over!.cause).toBe('fuel');
+    expect(sim.over!.reason).toBe('fuel-exhaustion');
+  });
+
+  it('ends the game when a directed plane leaves controlled airspace', () => {
+    const sim = new Simulation(testAirport(), { autoSpawn: false });
+    const plane = sim.spawnPlane('small', 'LOST1', { x: 25, y: 500 }, { fuel: 300, heading: Math.PI });
+    expect(sim.commandHeading(plane.id, Math.PI)).toBe(true);
+    run(sim, 1);
+    expect(sim.over).not.toBeNull();
+    expect(sim.over!.cause).toBe('lost');
+    expect(sim.over!.reason).toBe('aircraft-lost');
+    expect(sim.over!.text).toContain('LOST1');
+  });
+
+  it('does not lose a normal arrival while it is entering from beyond the spawn margin', () => {
+    const sim = new Simulation(testAirport(), { autoSpawn: false });
+    sim.spawnPlane('small', 'SAFE1', { x: -40, y: 500 }, { fuel: 300, heading: 0 });
+    run(sim, 0.2);
+    expect(sim.over).toBeNull();
   });
 
   it('ends the game on a midair collision', () => {
@@ -20,6 +39,7 @@ describe('failure and penalty conditions', () => {
     run(sim, 5);
     expect(sim.over).not.toBeNull();
     expect(sim.over!.cause).toBe('crash');
+    expect(sim.over!.reason).toBe('midair-collision');
   });
 
   it('does not crash planes stacked in the same holding pattern', () => {

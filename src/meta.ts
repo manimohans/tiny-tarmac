@@ -11,8 +11,17 @@ export type Medal = 'bronze' | 'silver' | 'gold' | null;
 
 export const MEDAL_COLORS: Record<Exclude<Medal, null>, number> = {
   bronze: 0xb0713d,
-  silver: 0x9aa2ab,
+  silver: 0x7f8c99,
   gold: 0xd4af37,
+};
+
+export const MEDAL_METALS: Record<
+  Exclude<Medal, null>,
+  { rim: number; face: number; highlight: number; star: number }
+> = {
+  bronze: { rim: 0x8f542f, face: 0xcf8a50, highlight: 0xf6c99a, star: 0x8f542f },
+  silver: { rim: 0x778491, face: 0xcbd4dd, highlight: 0xf8fbff, star: 0x687582 },
+  gold: { rim: 0xa97b19, face: 0xe1b63e, highlight: 0xffe996, star: 0xa47717 },
 };
 
 export function medalTiers(def: AirportDef): MedalTiers {

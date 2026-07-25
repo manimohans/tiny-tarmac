@@ -20,9 +20,16 @@ import type { AirportDef, PlaneState, SimEvent } from '../sim/types';
 import { setBest } from '../storage';
 import { Hud } from '../ui/Hud';
 import { sound } from '../ui/Sound';
+import {
+  DAY_CYCLE_SECONDS,
+  randomStartMinute,
+  timeOfDayAt,
+  type TimeOfDaySnapshot,
+} from '../ui/timeOfDay';
 
 const STEP = 1 / 60;
 const TUTOR_UNTIL = 300; // descriptive labels during the first 5 minutes
+const EDGE_WARNING_DISTANCE = 260;
 
 const STATE_DESC: Record<PlaneState, string> = {
   INBOUND: 'inbound',
@@ -45,9 +52,11 @@ export class GameScene extends Phaser.Scene {
   private sim!: Simulation;
   private def!: AirportDef;
   private staticG!: Phaser.GameObjects.Graphics;
+  private timeG!: Phaser.GameObjects.Graphics;
   private g!: Phaser.GameObjects.Graphics;
   private fogG!: Phaser.GameObjects.Graphics;
   private hud!: Hud;
+  private edgeWarningText!: Phaser.GameObjects.Text;
   private airportId!: string;
   private selectedId: string | null = null;
   private acc = 0;
@@ -64,6 +73,7 @@ export class GameScene extends Phaser.Scene {
   private nextSampleAt = 0;
   private startSeed: number | null = null;
   private dailyKey: string | null = null;
+  private timeStartMinute = 0;
 
   constructor() {
     super('game');
@@ -94,8 +104,10 @@ export class GameScene extends Phaser.Scene {
     this.puffs = [];
     this.samples = [];
     this.nextSampleAt = 5;
+    this.timeStartMinute = randomStartMinute();
 
     this.staticG = this.add.graphics().setDepth(0);
+    this.timeG = this.add.graphics().setDepth(1.5);
     this.g = this.add.graphics().setDepth(2);
     this.fogG = this.add.graphics().setDepth(6);
     drawScenery(this.staticG, this.def);
@@ -133,10 +145,27 @@ export class GameScene extends Phaser.Scene {
 
     this.createTutorialLabels();
     this.hud = new Hud(this, this.def);
+    this.edgeWarningText = this.add
+      .text(WORLD.w / 2, 80, '', {
+        fontFamily: FONT,
+        fontSize: '15px',
+        fontStyle: '700',
+        color: toCss(COLORS.danger),
+        backgroundColor: 'rgba(255,253,247,0.9)',
+      })
+      .setPadding(10, 5, 10, 5)
+      .setOrigin(0.5, 0)
+      .setLetterSpacing(2)
+      .setDepth(9)
+      .setVisible(false);
 
     if (import.meta.env.DEV) {
       (window as unknown as Record<string, unknown>).__sim = this.sim;
       (window as unknown as Record<string, unknown>).__scene = this;
+      (window as unknown as Record<string, unknown>).__timeOfDay = {
+        startMinute: this.timeStartMinute,
+        cycleSeconds: DAY_CYCLE_SECONDS,
+      };
     }
 
     this.input.once('pointerdown', () => sound.startAmbient());
@@ -157,8 +186,11 @@ export class GameScene extends Phaser.Scene {
       const muted = sound.toggleMute();
       this.hud.toast(muted ? 'sound off' : 'sound on', 'info');
     });
-    kb.on('keydown-LEFT', () => this.cycleSelection(-1));
-    kb.on('keydown-RIGHT', () => this.cycleSelection(1));
+    kb.on('keydown-S', () => this.cycleSelection(1));
+    kb.on('keydown-LEFT', () => this.keyDirection(Math.PI, 'WEST'));
+    kb.on('keydown-RIGHT', () => this.keyDirection(0, 'EAST'));
+    kb.on('keydown-UP', () => this.keyDirection(-Math.PI / 2, 'NORTH'));
+    kb.on('keydown-DOWN', () => this.keyDirection(Math.PI / 2, 'SOUTH'));
     kb.on('keydown-R', () => this.keyRunway(null));
     kb.on('keydown-H', () => this.keyHold());
     (['ONE', 'TWO', 'THREE', 'FOUR'] as const).forEach((key, i) => {
@@ -225,8 +257,12 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.updateTutorialFade();
-    this.hud.update(this.sim, this.paused);
+    this.hud.update(this.sim, this.paused, this.currentTimeOfDay());
     this.draw(time);
+  }
+
+  private currentTimeOfDay(): TimeOfDaySnapshot {
+    return timeOfDayAt(this.timeStartMinute, this.sim.t);
   }
 
   private updateTutorialFade() {
@@ -322,7 +358,7 @@ export class GameScene extends Phaser.Scene {
     this.scene.start('gameover', {
       airportId: this.airportId,
       score: s.score,
-      cause: over.cause,
+      reason: over.reason,
       text: over.text,
       newBest: newBest || dailyBest,
       medal,
@@ -352,7 +388,7 @@ export class GameScene extends Phaser.Scene {
 
   private commandList(): Plane[] {
     return this.sim.planes
-      .filter((p) => p.isCommandable)
+      .filter((p) => p.isCommandable && (p.state === 'READY' || p.hasEnteredAirspace))
       .sort((a, b) => this.urgency(a) - this.urgency(b));
   }
 
@@ -377,6 +413,22 @@ export class GameScene extends Phaser.Scene {
         : list[(idx + dir + list.length) % list.length];
     this.selectedId = next.id;
     sound.select();
+  }
+
+  private keyDirection(heading: number, label: string) {
+    if (this.sim.over || this.paused) return;
+    const sel = this.selected();
+    if (!sel) {
+      this.hud.toast('Select an aircraft first — click it or press S', 'info');
+      sound.warn();
+      return;
+    }
+    if (!this.sim.commandHeading(sel.id, heading)) {
+      this.hud.toast('Direction commands are for aircraft in flight', 'warn');
+      sound.warn();
+      return;
+    }
+    this.setCaption(sel.id, `heading ${label.toLowerCase()}`);
   }
 
   private keyRunway(index: number | null) {
@@ -515,6 +567,7 @@ export class GameScene extends Phaser.Scene {
     const sim = this.sim;
     const sel = this.selected();
     g.clear();
+    this.drawTimeOfDay();
 
     for (const h of sim.holds) {
       g.fillStyle(COLORS.paper, 0.3);
@@ -564,6 +617,7 @@ export class GameScene extends Phaser.Scene {
     this.drawApproachPaths(sel);
     this.drawTrails();
     for (const p of sim.planes) this.drawPlane(p, sel, t);
+    this.drawEdgeWarnings(t);
     this.drawPuffs();
 
     if (sel) {
@@ -609,6 +663,109 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.syncPlaneLabels(sel);
+  }
+
+  private drawEdgeWarnings(t: number): void {
+    type Risk = { plane: Plane; distance: number; side: 'left' | 'right' | 'top' | 'bottom' };
+    const risks: Risk[] = [];
+    for (const plane of this.sim.planes) {
+      if (plane.manualHeading === null || !plane.hasEnteredAirspace || plane.state === 'GONE') {
+        continue;
+      }
+      const vx = Math.cos(plane.heading);
+      const vy = Math.sin(plane.heading);
+      const edges: Omit<Risk, 'plane'>[] = [
+        { side: 'left', distance: plane.pos.x },
+        { side: 'right', distance: WORLD.w - plane.pos.x },
+        { side: 'top', distance: plane.pos.y },
+        { side: 'bottom', distance: WORLD.h - plane.pos.y },
+      ];
+      for (const edge of edges) {
+        const outward =
+          (edge.side === 'left' && vx < -0.05) ||
+          (edge.side === 'right' && vx > 0.05) ||
+          (edge.side === 'top' && vy < -0.05) ||
+          (edge.side === 'bottom' && vy > 0.05);
+        if (outward && edge.distance <= EDGE_WARNING_DISTANCE) {
+          risks.push({ plane, ...edge });
+        }
+      }
+    }
+
+    if (risks.length === 0) {
+      this.edgeWarningText.setVisible(false);
+      return;
+    }
+
+    risks.sort((a, b) => a.distance - b.distance);
+    const pulse = 0.62 + Math.sin(t * 12) * 0.3;
+    for (const risk of risks) {
+      const px = Math.max(18, Math.min(WORLD.w - 18, risk.plane.pos.x));
+      const py = Math.max(18, Math.min(WORLD.h - 18, risk.plane.pos.y));
+      this.g.lineStyle(4, COLORS.danger, pulse);
+      this.g.strokeCircle(px, py, risk.plane.p.radius + 15);
+      this.g.fillStyle(COLORS.danger, pulse);
+      switch (risk.side) {
+        case 'left':
+          this.g.fillTriangle(5, py, 34, py - 14, 34, py + 14);
+          this.g.lineBetween(34, py, px, py);
+          break;
+        case 'right':
+          this.g.fillTriangle(WORLD.w - 5, py, WORLD.w - 34, py - 14, WORLD.w - 34, py + 14);
+          this.g.lineBetween(WORLD.w - 34, py, px, py);
+          break;
+        case 'top':
+          this.g.fillTriangle(px, 5, px - 14, 34, px + 14, 34);
+          this.g.lineBetween(px, 34, px, py);
+          break;
+        case 'bottom':
+          this.g.fillTriangle(px, WORLD.h - 5, px - 14, WORLD.h - 34, px + 14, WORLD.h - 34);
+          this.g.lineBetween(px, WORLD.h - 34, px, py);
+          break;
+      }
+    }
+
+    const urgent = risks[0];
+    const lost = this.sim.over?.reason === 'aircraft-lost';
+    this.edgeWarningText
+      .setText(lost ? `${urgent.plane.code} · AIRCRAFT LOST` : `${urgent.plane.code} · TURN BACK`)
+      .setVisible(true);
+  }
+
+  private drawTimeOfDay(): void {
+    const visual = this.currentTimeOfDay();
+    const g = this.timeG;
+    g.clear();
+    if (visual.tintAlpha > 0.001) {
+      g.fillStyle(visual.tintColor, visual.tintAlpha);
+      g.fillRect(0, 0, WORLD.w, WORLD.h);
+    }
+    if (visual.lightsAlpha <= 0.01) return;
+
+    g.fillStyle(0xffe6a3, visual.lightsAlpha * 0.82);
+    for (const runway of this.sim.runways) {
+      const angle = runway.angle();
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      const nx = -dy;
+      const ny = dx;
+      for (let offset = -runway.def.length / 2 + 18; offset < runway.def.length / 2; offset += 28) {
+        for (const side of [-1, 1]) {
+          g.fillCircle(
+            runway.def.x + dx * offset + nx * 20 * side,
+            runway.def.y + dy * offset + ny * 20 * side,
+            1.8,
+          );
+        }
+      }
+    }
+
+    for (const gate of this.sim.gates) {
+      g.fillStyle(0xfff0bd, visual.lightsAlpha * 0.45);
+      g.fillCircle(gate.def.x, gate.def.y, 8);
+      g.fillStyle(0xffe6a3, visual.lightsAlpha * 0.9);
+      g.fillCircle(gate.def.x, gate.def.y, 2.4);
+    }
   }
 
   private approachPathPoints(from: Vec, heading: number, rw: Runway): Vec[] {

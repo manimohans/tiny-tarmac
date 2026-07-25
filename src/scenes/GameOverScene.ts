@@ -2,14 +2,17 @@ import Phaser from 'phaser';
 import { AIRPORTS } from '../config/airports';
 import { MEDAL_COLORS, type Medal } from '../meta';
 import { setupCamera } from '../render/dpr';
+import { drawMetalMedal } from '../render/medals';
 import { COLORS, FONT, toCss } from '../render/theme';
 import { WORLD } from '../sim/constants';
+import type { GameOverReason } from '../sim/types';
 import { sound } from '../ui/Sound';
+import { gameOverHeadline } from '../ui/gameOverCopy';
 
 interface GameOverData {
   airportId: string;
   score: number;
-  cause: 'crash' | 'fuel';
+  reason: GameOverReason;
   text: string;
   newBest: boolean;
   medal: Medal;
@@ -59,7 +62,7 @@ export class GameOverScene extends Phaser.Scene {
     }
 
     this.add
-      .text(cx, 292, d.cause === 'crash' ? 'MIDAIR COLLISION' : 'FUEL EXHAUSTED', {
+      .text(cx, 292, gameOverHeadline(d.reason), {
         fontFamily: FONT,
         fontSize: '38px',
         fontStyle: '700',
@@ -84,13 +87,23 @@ export class GameOverScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setLetterSpacing(4);
 
-    const badges: { text: string; color: number }[] = [];
-    if (d.medal) badges.push({ text: `${d.medal.toUpperCase()} MEDAL`, color: MEDAL_COLORS[d.medal] });
+    const badges: { text: string; color: number; medal?: Exclude<Medal, null> }[] = [];
+    if (d.medal) {
+      badges.push({
+        text: `${d.medal.toUpperCase()} MEDAL`,
+        color: MEDAL_COLORS[d.medal],
+        medal: d.medal,
+      });
+    }
     if (d.newBest) badges.push({ text: 'NEW BEST', color: accent });
     badges.forEach((b, i) => {
       const bx = cx + (i - (badges.length - 1) / 2) * 190;
-      g.fillStyle(b.color, 1);
-      g.fillCircle(bx - 62, 502, 7);
+      if (b.medal) {
+        drawMetalMedal(g, bx - 62, 502, 9, b.medal);
+      } else {
+        g.fillStyle(b.color, 1);
+        g.fillCircle(bx - 62, 502, 7);
+      }
       const badge = this.add
         .text(bx + 8, 502, b.text, {
           fontFamily: FONT,

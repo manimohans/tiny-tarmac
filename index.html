@@ -2,12 +2,35 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-    <title>Tiny Tarmac</title>
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%AC%3C/text%3E%3C/svg%3E"
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Guide arrivals, manage gates, and keep ten tiny airports alive in a hand-drawn air-traffic-control game."
     />
+    <meta name="theme-color" content="#f4efe3" />
+    <link rel="canonical" href="https://tinytarmac.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Tiny Tarmac — a small airport, a very busy sky" />
+    <meta
+      property="og:description"
+      content="Clear arrivals, protect the runway, and keep the shift alive."
+    />
+    <meta property="og:url" content="https://tinytarmac.vercel.app/" />
+    <meta property="og:image" content="https://tinytarmac.vercel.app/assets/tiny-tarmac-og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Tiny Tarmac — a small airport, a very busy sky" />
+    <meta
+      name="twitter:description"
+      content="Clear arrivals, protect the runway, and keep the shift alive."
+    />
+    <meta name="twitter:image" content="https://tinytarmac.vercel.app/assets/tiny-tarmac-og.png" />
+    <title>Tiny Tarmac — a small airport, a very busy sky</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
+    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -15,10 +38,15 @@
       rel="stylesheet"
     />
     <style>
+      :root {
+        color: #33302b;
+        font-family: Rubik, "Avenir Next", system-ui, sans-serif;
+      }
       html,
       body {
         margin: 0;
         padding: 0;
+        width: 100%;
         height: 100%;
         background-color: #e9e2d0;
         background-image:
@@ -41,9 +69,66 @@
         border-radius: 16px;
         box-shadow: 0 16px 56px rgba(51, 48, 43, 0.22);
       }
+      #launch-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background: #f4efe3 url("/assets/tiny-tarmac-launch.webp") center / cover no-repeat;
+        transition: opacity 420ms ease, visibility 420ms ease;
+      }
+      #launch-screen::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, rgba(255, 253, 247, 0.08), rgba(244, 239, 227, 0.2));
+      }
+      #launch-screen.is-hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .launch-lockup {
+        position: relative;
+        z-index: 1;
+        width: min(680px, calc(100vw - 48px));
+        padding: 38px 34px 34px;
+        border: 1px solid rgba(51, 48, 43, 0.14);
+        border-radius: 24px;
+        background: rgba(255, 253, 247, 0.88);
+        box-shadow: 20px 20px 0 rgba(51, 48, 43, 0.1);
+        text-align: center;
+        backdrop-filter: blur(5px);
+      }
+      .launch-lockup strong {
+        display: block;
+        font-size: clamp(34px, 6vw, 64px);
+        letter-spacing: 0.15em;
+      }
+      .launch-lockup span {
+        display: block;
+        margin-top: 12px;
+        color: #6f6a60;
+        font-size: clamp(11px, 1.5vw, 15px);
+        font-weight: 500;
+        letter-spacing: 0.16em;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #launch-screen {
+          transition: none;
+        }
+      }
     </style>
   </head>
   <body>
+    <div id="launch-screen" aria-label="Loading Tiny Tarmac">
+      <div class="launch-lockup">
+        <strong>TINY TARMAC</strong>
+        <span>A SMALL AIRPORT. A VERY BUSY SKY.</span>
+      </div>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

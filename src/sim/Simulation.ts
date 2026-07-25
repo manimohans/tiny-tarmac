@@ -1,5 +1,5 @@
 import { findContacts, type Contact } from './Collision';
-import { CLASS_PARAMS, RESERVE_FUEL } from './constants';
+import { CLASS_PARAMS, RESERVE_FUEL, WORLD } from './constants';
 import { Gate } from './Gate';
 import { HoldingStack } from './HoldingStack';
 import { dist, type Vec } from './math';
@@ -8,7 +8,14 @@ import { mulberry32, range, type Rng } from './rng';
 import { Runway } from './Runway';
 import { Scoring } from './Scoring';
 import { Spawner } from './Spawner';
-import type { AirportDef, PlaneClass, ScheduledEventDef, SimEvent, Tone } from './types';
+import type {
+  AirportDef,
+  GameOverState,
+  PlaneClass,
+  ScheduledEventDef,
+  SimEvent,
+  Tone,
+} from './types';
 
 export interface SimOptions {
   seed?: number;
@@ -33,7 +40,7 @@ export class Simulation {
   scoring = new Scoring();
   t = 0;
   fogUntil = 0;
-  over: { cause: 'crash' | 'fuel'; text: string; at: Vec } | null = null;
+  over: GameOverState | null = null;
 
   private spawner: Spawner | null;
   private events: SimEvent[] = [];
@@ -73,10 +80,18 @@ export class Simulation {
     this.planes = this.planes.filter((p) => p.state !== 'GONE');
     const { crashes } = findContacts(this.planes);
     if (crashes.length > 0) {
-      const { a, b } = crashes[0];
-      this.endGame('crash', `${a.code} and ${b.code} collided`, {
-        x: (a.pos.x + b.pos.x) / 2,
-        y: (a.pos.y + b.pos.y) / 2,
+      const { a, b, layer } = crashes[0];
+      const runwayContact = layer === 'ground' || this.contactIsOnRunway(a, b);
+      this.endGame({
+        cause: 'crash',
+        reason: runwayContact ? 'runway-collision' : 'midair-collision',
+        text: runwayContact
+          ? this.runwayCollisionText(a, b)
+          : `${a.code} and ${b.code} collided`,
+        at: {
+          x: (a.pos.x + b.pos.x) / 2,
+          y: (a.pos.y + b.pos.y) / 2,
+        },
       });
       return;
     }
@@ -167,6 +182,16 @@ export class Simulation {
     return true;
   }
 
+  commandHeading(planeId: string, heading: number): boolean {
+    const plane = this.plane(planeId);
+    if (!plane || !plane.isAirCommandable || !plane.hasEnteredAirspace) return false;
+    if (plane.state === 'ON_APPROACH') this.freeGateOf(plane);
+    this.leaveHold(plane);
+    plane.directTo(heading);
+    this.pushEvent({ kind: 'cleared' });
+    return true;
+  }
+
   // ---------- callbacks from planes ----------
 
   completeLanding(plane: Plane): void {
@@ -200,7 +225,24 @@ export class Simulation {
   }
 
   gameOverFuel(plane: Plane): void {
-    this.endGame('fuel', `${plane.code} ran out of fuel`, { ...plane.pos });
+    this.endGame({
+      cause: 'fuel',
+      reason: 'fuel-exhaustion',
+      text: `${plane.code} ran out of fuel`,
+      at: { ...plane.pos },
+    });
+  }
+
+  gameOverLost(plane: Plane): void {
+    this.endGame({
+      cause: 'lost',
+      reason: 'aircraft-lost',
+      text: `${plane.code} left controlled airspace`,
+      at: {
+        x: Math.max(0, Math.min(WORLD.w, plane.pos.x)),
+        y: Math.max(0, Math.min(WORLD.h, plane.pos.y)),
+      },
+    });
   }
 
   goAround(plane: Plane): void {
@@ -313,10 +355,57 @@ export class Simulation {
     );
   }
 
-  private endGame(cause: 'crash' | 'fuel', text: string, at: Vec): void {
+  private runwayCollisionText(a: Plane, b: Plane): string {
+    const runwayIds = [
+      ...new Set([a.runwayId, b.runwayId].filter((id): id is string => id !== null)),
+    ];
+    const runwayNames = runwayIds.map((id) => this.runway(id).name());
+    if (runwayNames.length === 1) {
+      return `${a.code} and ${b.code} collided on runway ${runwayNames[0]}`;
+    }
+    if (runwayNames.length > 1) {
+      return `${a.code} and ${b.code} collided where runways ${runwayNames.join(' and ')} cross`;
+    }
+    return `${a.code} and ${b.code} collided on the runway`;
+  }
+
+  /**
+   * A departure becomes OUTBOUND at the far threshold. Its silhouette can still
+   * overlap the runway for a few frames, so state-only air/ground classification
+   * would call a visibly on-runway impact "midair".
+   */
+  private contactIsOnRunway(a: Plane, b: Plane): boolean {
+    const runwayIds = [
+      ...new Set([a.runwayId, b.runwayId].filter((id): id is string => id !== null)),
+    ];
+    if (runwayIds.length === 0) return false;
+    const associated = [a, b].some((plane) =>
+      ['LANDING', 'TAKEOFF', 'OUTBOUND', 'ON_APPROACH'].includes(plane.state),
+    );
+    if (!associated) return false;
+
+    const point = { x: (a.pos.x + b.pos.x) / 2, y: (a.pos.y + b.pos.y) / 2 };
+    const clearance = Math.max(a.p.radius, b.p.radius) + 18;
+    return runwayIds.some((id) => {
+      const runway = this.runway(id);
+      const start = runway.threshold();
+      const end = runway.rolloutEnd();
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const length2 = dx * dx + dy * dy;
+      const along = Math.max(
+        0,
+        Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / length2),
+      );
+      const nearest = { x: start.x + dx * along, y: start.y + dy * along };
+      return dist(point, nearest) <= clearance;
+    });
+  }
+
+  private endGame(over: GameOverState): void {
     if (this.over) return;
-    this.over = { cause, text, at };
-    this.pushEvent({ kind: 'gameover', cause, text, at });
+    this.over = over;
+    this.pushEvent({ kind: 'gameover', ...over });
   }
 
   // ---------- lookups & queries ----------

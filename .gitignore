@@ -9,3 +9,7 @@ coverage/
 .vercel/
 .vercel
 .env*
+AGENTS.md
+design-assets/
+design-qa.md
+runway-clearance-audit.md

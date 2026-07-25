@@ -120,6 +120,32 @@ export interface AirportDef {
 
 export type Tone = 'info' | 'warn' | 'danger' | 'good';
 
+export type GameOverReason =
+  | 'midair-collision'
+  | 'runway-collision'
+  | 'fuel-exhaustion'
+  | 'aircraft-lost';
+
+export type GameOverState =
+  | {
+      cause: 'crash';
+      reason: 'midair-collision' | 'runway-collision';
+      text: string;
+      at: Vec;
+    }
+  | {
+      cause: 'fuel';
+      reason: 'fuel-exhaustion';
+      text: string;
+      at: Vec;
+    }
+  | {
+      cause: 'lost';
+      reason: 'aircraft-lost';
+      text: string;
+      at: Vec;
+    };
+
 export type SimEvent =
   | { kind: 'toast'; text: string; tone: Tone }
   | { kind: 'landed'; planeId: string; points: number; at: Vec }
@@ -131,4 +157,4 @@ export type SimEvent =
   | { kind: 'goaround'; code: string; planeId: string }
   | { kind: 'orbiting'; planeId: string }
   | { kind: 'lowfuel'; code: string }
-  | { kind: 'gameover'; cause: 'crash' | 'fuel'; text: string; at: Vec };
+  | ({ kind: 'gameover' } & GameOverState);

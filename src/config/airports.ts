@@ -359,7 +359,22 @@ export const AIRPORTS: AirportDef[] = [
     runways: [
       { id: 'r1', x: 600, y: 420, angleDeg: 70, length: 280, suffix: 'R' },
       { id: 'r2', x: 780, y: 420, angleDeg: 70, length: 280, suffix: 'L' },
-      { id: 'r3', x: 940, y: 560, angleDeg: -50, length: 260 },
+      {
+        id: 'r3',
+        x: 940,
+        y: 560,
+        angleDeg: -50,
+        length: 260,
+        nameOverride: ['04', '22'],
+      },
+      {
+        id: 'r4',
+        x: 1180,
+        y: 380,
+        angleDeg: -50,
+        length: 260,
+        nameOverride: ['05', '23'],
+      },
     ],
     gates: [
       { id: 'g1', x: 480, y: 820 },
@@ -467,10 +482,10 @@ export const AIRPORTS: AirportDef[] = [
     center: { x: 800, y: 500 },
     ringRadius: 400,
     runways: [
-      { id: 'r1', x: 760, y: 300, angleDeg: 155, length: 330, nameOverride: ['24R', '06L'] },
-      { id: 'r2', x: 760, y: 380, angleDeg: 155, length: 330, nameOverride: ['24L', '06R'] },
-      { id: 'r3', x: 760, y: 640, angleDeg: 155, length: 330, suffix: 'L' },
-      { id: 'r4', x: 760, y: 720, angleDeg: 155, length: 330, suffix: 'R' },
+      { id: 'r1', x: 760, y: 280, angleDeg: 155, length: 330, nameOverride: ['24R', '06L'] },
+      { id: 'r2', x: 760, y: 360, angleDeg: 155, length: 330, nameOverride: ['24L', '06R'] },
+      { id: 'r3', x: 760, y: 730, angleDeg: 155, length: 330, suffix: 'L' },
+      { id: 'r4', x: 760, y: 830, angleDeg: 155, length: 330, suffix: 'R' },
     ],
     gates: [
       { id: 'g1', x: 460, y: 510 },

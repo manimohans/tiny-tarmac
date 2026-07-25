@@ -60,7 +60,7 @@ export class HowToScene extends Phaser.Scene {
       {
         title: 'SELECT',
         lines:
-          'planes arrive with limited fuel.\nclick one, or cycle with ← →\n(most urgent first).\n\nuncommanded arrivals circle\nthe airfield — and can hit\neach other out there.',
+          'planes arrive with limited fuel.\nclick one, or cycle with S\n(most urgent first). use the\narrow keys to steer it.\n\nsteer beyond the map edge\nand the shift is over.',
       },
       {
         title: 'LAND',
@@ -145,7 +145,7 @@ export class HowToScene extends Phaser.Scene {
       .text(
         WORLD.w / 2,
         612,
-        'two planes touching — or a tank running dry — ends the shift. delays just cost you flights.',
+        'two planes touching, a tank running dry, or steering beyond the map ends the shift.',
         { fontFamily: FONT, fontSize: '17px', fontStyle: '500', color: toCss(COLORS.danger) },
       )
       .setOrigin(0.5)
@@ -153,8 +153,8 @@ export class HowToScene extends Phaser.Scene {
 
     // keycap legend
     const keys: { cap: string; label: string; wide?: boolean }[] = [
-      { cap: '←', label: '' },
-      { cap: '→', label: 'select plane' },
+      { cap: 'S', label: 'select plane' },
+      { cap: '↑↓←→', label: 'steer', wide: true },
       { cap: 'R', label: 'clear to runway' },
       { cap: '1-4', label: 'pick a runway', wide: true },
       { cap: 'H', label: 'hold' },

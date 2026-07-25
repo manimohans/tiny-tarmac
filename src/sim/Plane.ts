@@ -40,6 +40,10 @@ export class Plane {
   exHoldId: string | null = null;
   /** Smoothed turn ratio in [-1, 1]; used by the renderer for banking. */
   bank = 0;
+  /** Cardinal heading commanded directly by the player; null means normal ATC automation. */
+  manualHeading: number | null = null;
+  /** Prevents a newly spawned arrival just outside the map from counting as lost. */
+  hasEnteredAirspace: boolean;
   approachPhase: 'fix' | 'final' = 'fix';
   private rollElapsed = 0;
   private taxiT = 0;
@@ -54,6 +58,7 @@ export class Plane {
     this.heading = heading;
     this.fuel = fuel;
     this.maxFuel = fuel;
+    this.hasEnteredAirspace = this.isInsideAirspace();
   }
 
   get p() {
@@ -96,6 +101,7 @@ export class Plane {
   }
 
   beginApproach(runwayId: string, gateId: string): void {
+    this.manualHeading = null;
     this.runwayId = runwayId;
     this.gateId = gateId;
     this.holdId = null;
@@ -104,6 +110,7 @@ export class Plane {
   }
 
   beginHold(holdId: string, center: Vec): void {
+    this.manualHeading = null;
     this.holdId = holdId;
     this.runwayId = null;
     this.gateId = null;
@@ -118,6 +125,7 @@ export class Plane {
   }
 
   beginTaxiOut(runwayId: string): void {
+    this.manualHeading = null;
     this.runwayId = runwayId;
     this.gateId = null;
     this.state = 'TAXI_OUT';
@@ -126,13 +134,24 @@ export class Plane {
   }
 
   abortToOrbit(): void {
+    this.manualHeading = null;
     this.runwayId = null;
     this.gateId = null;
     this.state = 'INBOUND';
     this.approachPhase = 'fix';
   }
 
+  directTo(heading: number): void {
+    this.manualHeading = wrapAngle(heading);
+    this.runwayId = null;
+    this.gateId = null;
+    this.holdId = null;
+    this.state = 'INBOUND';
+    this.approachPhase = 'fix';
+  }
+
   update(sim: Simulation, dt: number): void {
+    if (this.isInsideAirspace()) this.hasEnteredAirspace = true;
     this.bank += (0 - this.bank) * Math.min(1, dt * 2.5);
     if (this.exHoldId) {
       const h = sim.hold(this.exHoldId);
@@ -152,6 +171,10 @@ export class Plane {
 
     switch (this.state) {
       case 'INBOUND': {
+        if (this.manualHeading !== null) {
+          this.steerToHeading(this.manualHeading, this.p.speed, dt);
+          break;
+        }
         const c = sim.airport.center;
         this.steerToward(this.avoidHolds(sim, c), this.p.speed, dt);
         if (dist(this.pos, c) <= sim.airport.ringRadius) {
@@ -262,6 +285,12 @@ export class Plane {
       default:
         break;
     }
+
+    if (this.isInsideAirspace()) {
+      this.hasEnteredAirspace = true;
+    } else if (this.manualHeading !== null && this.hasEnteredAirspace) {
+      sim.gameOverLost(this);
+    }
   }
 
   private advance(speed: number, dt: number): void {
@@ -271,12 +300,20 @@ export class Plane {
 
   private steerToward(target: Vec, speed: number, dt: number): void {
     const want = Math.atan2(target.y - this.pos.y, target.x - this.pos.x);
+    this.steerToHeading(want, speed, dt);
+  }
+
+  private steerToHeading(want: number, speed: number, dt: number): void {
     const diff = wrapAngle(want - this.heading);
     const maxTurn = this.p.turn * dt;
     const ratio = maxTurn > 1e-6 ? clamp(diff / maxTurn, -1, 1) : 0;
     this.bank += (ratio - this.bank) * Math.min(1, dt * 7);
     this.heading = wrapAngle(this.heading + clamp(diff, -maxTurn, maxTurn));
     this.advance(speed, dt);
+  }
+
+  private isInsideAirspace(): boolean {
+    return this.pos.x >= 0 && this.pos.x <= WORLD.w && this.pos.y >= 0 && this.pos.y <= WORLD.h;
   }
 
   private orbitTarget(center: Vec, radius: number): Vec {

@@ -3,7 +3,7 @@ import type Phaser from 'phaser';
 export const COLORS = {
   bg: 0xf4efe3, // menu / UI background
   ink: 0x33302b,
-  inkSoft: 0x8a8478,
+  inkSoft: 0x6f6a60,
   paper: 0xfffdf7,
   danger: 0xd6453f,
   warn: 0xe58f2a,

@@ -3,6 +3,7 @@ import { COLORS, FONT, toCss } from '../render/theme';
 import { WORLD } from '../sim/constants';
 import type { Simulation } from '../sim/Simulation';
 import type { AirportDef, Tone } from '../sim/types';
+import type { TimeOfDaySnapshot } from './timeOfDay';
 
 const TONE_COLOR: Record<Tone, number> = {
   info: COLORS.ink,
@@ -15,6 +16,7 @@ export class Hud {
   private scene: Phaser.Scene;
   private score: Phaser.GameObjects.Text;
   private clock: Phaser.GameObjects.Text;
+  private clockDetail: Phaser.GameObjects.Text;
   private windG: Phaser.GameObjects.Graphics;
   private pauseG: Phaser.GameObjects.Graphics;
   private pauseText: Phaser.GameObjects.Text;
@@ -55,17 +57,36 @@ export class Hud {
       .setDepth(10);
 
     this.clock = scene.add
-      .text(WORLD.w / 2, 22, '00:00', { fontFamily: FONT, fontSize: '18px', color: soft })
+      .text(WORLD.w / 2, 15, '00:00', {
+        fontFamily: FONT,
+        fontSize: '21px',
+        fontStyle: '700',
+        color: ink,
+      })
       .setOrigin(0.5, 0)
+      .setDepth(10);
+    this.clockDetail = scene.add
+      .text(WORLD.w / 2, 43, 'DAY · SHIFT 00:00', {
+        fontFamily: FONT,
+        fontSize: '11px',
+        color: soft,
+      })
+      .setOrigin(0.5, 0)
+      .setLetterSpacing(2)
       .setDepth(10);
 
     scene.add
-      .text(30, WORLD.h - 34, '← → select · R runway · 1-4 pick · H hold · space pause · m mute', {
-        fontFamily: FONT,
-        fontSize: '13px',
-        color: soft,
-        backgroundColor: 'rgba(255,253,247,0.7)',
-      })
+      .text(
+        30,
+        WORLD.h - 34,
+        'S select · arrows steer · R runway · 1-4 pick · H hold · space pause · M mute',
+        {
+          fontFamily: FONT,
+          fontSize: '13px',
+          color: soft,
+          backgroundColor: 'rgba(255,253,247,0.7)',
+        },
+      )
       .setPadding(6, 3, 6, 3)
       .setDepth(10)
       .setAlpha(0.9);
@@ -86,11 +107,14 @@ export class Hud {
       .setVisible(false);
   }
 
-  update(sim: Simulation, paused: boolean): void {
+  update(sim: Simulation, paused: boolean, timeOfDay: TimeOfDaySnapshot): void {
     this.score.setText(String(sim.scoring.score));
     const m = Math.floor(sim.t / 60);
     const s = Math.floor(sim.t % 60);
-    this.clock.setText(`${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`);
+    this.clock.setText(timeOfDay.clock);
+    this.clockDetail.setText(
+      `${timeOfDay.phaseLabel} · SHIFT ${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`,
+    );
 
     this.windG.clear();
     const a = sim.runways[0].angle();

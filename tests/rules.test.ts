@@ -122,5 +122,80 @@ describe('runway queueing consequences', () => {
     expect(sim.commandLand(b.id, 'r1')).toBe(true);
     expect(runUntil(sim, () => sim.over !== null, 40)).toBe(true);
     expect(sim.over!.cause).toBe('crash');
+    expect(sim.over!.reason).toBe('runway-collision');
+    expect(sim.over!.text).toBe('TSA and TSB collided on runway 09');
+  });
+
+  it('labels a takeoff and landing collision as a runway collision', () => {
+    const sim = new Simulation(testAirport(), { autoSpawn: false });
+    const departing = sim.spawnPlane('small', 'DEP', { x: 800, y: 640 }, { fuel: 300 });
+    departing.state = 'READY';
+    expect(sim.commandTakeoff(departing.id, 'r1')).toBe(true);
+    expect(runUntil(sim, () => departing.state === 'TAKEOFF', 20)).toBe(true);
+
+    const arriving = sim.spawnPlane('small', 'ARR', { ...departing.pos }, { fuel: 300 });
+    arriving.state = 'LANDING';
+    arriving.runwayId = 'r1';
+    arriving.heading = sim.runway('r1').angle();
+
+    sim.update(1 / 60);
+
+    expect(sim.over).not.toBeNull();
+    expect(sim.over!.cause).toBe('crash');
+    expect(sim.over!.reason).toBe('runway-collision');
+    expect(sim.over!.text).toBe('DEP and ARR collided on runway 09');
+    const event = sim.drainEvents().find((e) => e.kind === 'gameover');
+    expect(event).toMatchObject({
+      kind: 'gameover',
+      cause: 'crash',
+      reason: 'runway-collision',
+    });
+  });
+
+  it('keeps a collision at the departure end labeled as runway after TAKEOFF becomes OUTBOUND', () => {
+    const sim = new Simulation(testAirport(), { autoSpawn: false });
+    const runway = sim.runway('r1');
+    const end = runway.rolloutEnd();
+    const departing = sim.spawnPlane('small', 'DEP2', { ...end }, {
+      fuel: 300,
+      heading: runway.angle(),
+    });
+    departing.state = 'OUTBOUND';
+    departing.runwayId = 'r1';
+
+    const arriving = sim.spawnPlane('small', 'ARR2', { ...end }, {
+      fuel: 300,
+      heading: runway.angle() + Math.PI,
+    });
+    arriving.state = 'ON_APPROACH';
+    arriving.runwayId = 'r1';
+
+    sim.update(1 / 60);
+
+    expect(sim.over).not.toBeNull();
+    expect(sim.over!.reason).toBe('runway-collision');
+    expect(sim.over!.text).toBe('DEP2 and ARR2 collided on runway 09');
+  });
+
+  it('still labels the same airborne states as midair when they collide away from a runway', () => {
+    const sim = new Simulation(testAirport(), { autoSpawn: false });
+    const departing = sim.spawnPlane('small', 'DEP3', { x: 1200, y: 200 }, {
+      fuel: 300,
+      heading: 0,
+    });
+    departing.state = 'OUTBOUND';
+    departing.runwayId = 'r1';
+
+    const arriving = sim.spawnPlane('small', 'ARR3', { x: 1200, y: 200 }, {
+      fuel: 300,
+      heading: Math.PI,
+    });
+    arriving.state = 'ON_APPROACH';
+    arriving.runwayId = 'r1';
+
+    sim.update(1 / 60);
+
+    expect(sim.over).not.toBeNull();
+    expect(sim.over!.reason).toBe('midair-collision');
   });
 });
