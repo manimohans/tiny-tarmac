@@ -8,6 +8,7 @@ the gates, and get them back into the sky — while the traffic slowly ramps up 
 shift inevitably falls apart.
 
 **Play it now → [tinytarmac.vercel.app](https://tinytarmac.vercel.app)**
+*(best on a laptop, desktop, or tablet — phone screens currently get a friendly rain check)*
 
 ![Home screen](docs/screenshots/menu.png)
 
